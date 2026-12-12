@@ -1,0 +1,2580 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Praktikum QM — Manajemen Sains | FTIKV ISTA</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- html2pdf.js untuk generasi PDF langsung -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <!-- Font Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: { sans: ['Inter', 'sans-serif'] },
+                    colors: {
+                        navy: { 800: '#1e3a8a', 900: '#0f172a', 950: '#090d16' }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        .tab-active {
+            background-color: #1e3a8a;
+            color: #ffffff;
+            box-shadow: 0 4px 10px -2px rgba(30, 58, 138, 0.3);
+        }
+
+        @keyframes fadeSlide {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fade-slide { animation: fadeSlide 0.35s ease-out forwards; }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Proteksi anti-terpotong pada setiap blok laporan PDF & Print */
+        .report-section,
+        .report-signature-box,
+        .report-chart-box,
+        .report-kpi-grid,
+        .report-footer-box,
+        .report-section tr {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+        }
+
+        /* Pengaturan cetak native browser (Cmd+P / Ctrl+P) dengan margin bawah naik 26mm */
+        @page {
+            size: A4 portrait;
+            margin: 14mm 14mm 26mm 14mm;
+        }
+
+        @media print {
+            body { background: #ffffff !important; color: #0f172a !important; margin: 0 !important; padding: 0 !important; }
+            #appMainContainer, #toastNotification, #pdf-render-wrapper, .no-print { display: none !important; }
+            #screenDocModal {
+                display: block !important;
+                position: static !important;
+                background: #ffffff !important;
+                padding: 0 !important;
+                overflow: visible !important;
+            }
+            #screenDocPaper {
+                box-shadow: none !important;
+                border: none !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important;
+                padding: 0 0 24px 0 !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 font-sans antialiased">
+
+    <!-- NOTIFIKASI TOAST (PENGGANTI ALERT) -->
+    <div id="toastNotification" class="fixed bottom-5 right-5 z-[100000] hidden max-w-md bg-navy-900 text-white px-4 py-3 rounded-xl shadow-2xl border-l-4 border-emerald-400 text-xs font-medium flex items-center gap-3">
+        <span id="toastText">Notifikasi sistem</span>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- WADAH RENDER PDF AKTIF (OVERLAY FULLSCREEN SAAT PROSES CAPTURE html2pdf)  -->
+    <!-- ========================================================================= -->
+    <div id="pdf-render-wrapper" style="position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; background: rgba(15, 23, 42, 0.88); z-index: 99999; display: none; overflow-y: auto; padding: 20px;">
+        <div style="max-width: 794px; margin: 0 auto 12px auto; background: #0f172a; color: #f8fafc; padding: 12px 18px; border-radius: 10px; border: 1px solid #334155; display: flex; align-items: center; justify-content: space-between; font-family: 'Inter', sans-serif; font-size: 13px;">
+            <div style="display: flex; align-items: center; gap: 10px;">
+                <span style="display: inline-block; width: 16px; height: 16px; border: 2.5px solid #10b981; border-top-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite;"></span>
+                <strong>Sedang menyusun file PDF laporan praktikum... Mohon tunggu sebentar.</strong>
+            </div>
+            <span style="font-size: 11px; color: #94a3b8;">Format A4 • Margin Bawah Aman (26mm)</span>
+        </div>
+        <div id="pdf-content-box" style="width: 740px; margin: 0 auto; background: #ffffff; color: #0f172a; padding: 24px 28px 36px 28px; border-radius: 4px; font-family: 'Inter', Arial, sans-serif; box-sizing: border-box;">
+            <!-- Konten laporan disuntikkan secara dinamis oleh JavaScript -->
+        </div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- MODAL DOKUMEN LAYAR (SOLUSI CADANGAN CMD+P / CTRL+P)                      -->
+    <!-- ========================================================================= -->
+    <div id="screenDocModal" class="hidden fixed inset-0 z-[99990] bg-slate-900/90 overflow-y-auto p-4 sm:p-6">
+        <div class="no-print max-w-[794px] mx-auto mb-4 bg-navy-950 text-white p-3.5 rounded-2xl border border-slate-700 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+            <div class="text-xs">
+                <span class="px-2 py-0.5 rounded bg-emerald-500 text-navy-950 font-extrabold uppercase mr-2">Pratinjau Dokumen Resmi</span>
+                <span>Gunakan <kbd class="px-1.5 py-0.5 bg-slate-800 border border-slate-600 rounded font-mono">Ctrl + P</kbd> / <kbd class="px-1.5 py-0.5 bg-slate-800 border border-slate-600 rounded font-mono">Cmd + P</kbd> lalu pilih <strong>Save as PDF</strong>.</span>
+            </div>
+            <div class="flex items-center gap-2">
+                <button type="button" onclick="window.print()" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer">
+                    🖨️ Cetak / Save as PDF
+                </button>
+                <button type="button" onclick="closeScreenDocModal()" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-600 transition cursor-pointer">
+                    ✕ Tutup
+                </button>
+            </div>
+        </div>
+        <div id="screenDocPaper" class="max-w-[794px] mx-auto bg-white text-slate-900 p-8 pb-12 rounded-lg shadow-2xl border border-slate-300"></div>
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- KONTAINER UTAMA DASHBOARD                                                 -->
+    <!-- ========================================================================= -->
+    <div id="appMainContainer">
+
+        <!-- HEADER UTAMA BERSIH -->
+        <header class="bg-gradient-to-r from-navy-900 via-navy-800 to-slate-900 text-white shadow-lg border-b-4 border-emerald-500">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5">
+                <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                    <div class="flex items-start sm:items-center gap-4">
+                        <div class="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center shrink-0">
+                            <svg class="w-7 h-7 text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path>
+                            </svg>
+                        </div>
+                        <div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="px-2.5 py-0.5 text-[11px] font-bold tracking-wider uppercase bg-emerald-600 text-white rounded-full">Laboratorium Virtual QM</span>
+                                <span class="text-xs text-slate-300 font-medium">Prodi Sistem Informasi • FTIKV ISTA</span>
+                            </div>
+                            <h1 class="text-lg sm:text-2xl font-extrabold tracking-tight mt-1 text-white">
+                                Dashboard Praktikum Quantitative Methods (QM) — Manajemen Sains
+                            </h1>
+                            <p class="text-xs sm:text-sm text-slate-300 mt-0.5">
+                                Fakultas Teknologi Informasi dan Komunikasi Visual (FTIKV) • Institut Sains dan Teknologi Al-Kamal (ISTA)
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Status Auto-Save -->
+                    <div class="flex items-center gap-2 self-start md:self-center">
+                        <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 text-[11px] text-emerald-300 font-medium">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                            Auto-Save Aktif
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </header>
+
+        <!-- NAVIGASI TAB 6 MODUL -->
+        <nav class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                <div class="flex items-center gap-2 overflow-x-auto py-3" id="moduleTabs">
+                    <button type="button" onclick="switchTab('bep')" id="tab-bep" class="tab-active shrink-0 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 cursor-pointer">
+                        <span class="w-5 h-5 rounded-md bg-white/20 flex items-center justify-center text-xs font-bold">1</span>
+                        Break-Even Point (BEP)
+                    </button>
+                    <button type="button" onclick="switchTab('lp')" id="tab-lp" class="shrink-0 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-all flex items-center gap-2 cursor-pointer">
+                        <span class="w-5 h-5 rounded-md bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold">2</span>
+                        Linear Programming (Grafik)
+                    </button>
+                    <button type="button" onclick="switchTab('trans')" id="tab-trans" class="shrink-0 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-all flex items-center gap-2 cursor-pointer">
+                        <span class="w-5 h-5 rounded-md bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold">3</span>
+                        Transportation (NWC & VAM)
+                    </button>
+                    <button type="button" onclick="switchTab('pert')" id="tab-pert" class="shrink-0 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-all flex items-center gap-2 cursor-pointer">
+                        <span class="w-5 h-5 rounded-md bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold">4</span>
+                        Network Models (PERT/CPM)
+                    </button>
+                    <button type="button" onclick="switchTab('eoq')" id="tab-eoq" class="shrink-0 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-all flex items-center gap-2 cursor-pointer">
+                        <span class="w-5 h-5 rounded-md bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold">5</span>
+                        Inventory Control (EOQ & ROP)
+                    </button>
+                    <button type="button" onclick="switchTab('queue')" id="tab-queue" class="shrink-0 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 transition-all flex items-center gap-2 cursor-pointer">
+                        <span class="w-5 h-5 rounded-md bg-slate-200 text-slate-700 flex items-center justify-center text-xs font-bold">6</span>
+                        Teori Antrean (M/M/1) & Decision Analysis
+                    </button>
+                </div>
+            </div>
+        </nav>
+
+        <!-- KONTEN UTAMA 6 MODUL -->
+        <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+
+            <!-- ===================================================================== -->
+            <!-- MODUL 1: BREAK-EVEN POINT (BEP)                                       -->
+            <!-- ===================================================================== -->
+            <section id="mod-bep" class="module-section space-y-6">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                    <div>
+                        <span class="text-xs font-bold uppercase tracking-wider text-emerald-600">Modul 01 • Cost-Volume-Profit Analysis</span>
+                        <h2 class="text-xl font-bold text-navy-900">Break-Even Point (BEP) & Analisis Target Laba</h2>
+                        <p class="text-sm text-slate-500 mt-0.5">Masukkan parameter biaya tetap, biaya variabel, harga jual, dan target laba untuk menghitung titik impas.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="loadSampleBEP()" class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-navy-800 border border-blue-200 text-xs font-semibold transition cursor-pointer">
+                            📋 Muat Contoh Kasus
+                        </button>
+                        <button type="button" onclick="resetFormBEP()" class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition cursor-pointer">
+                            ↺ Kosongkan Form
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <!-- Bagian A: Form Input -->
+                    <div class="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                        <h3 class="font-bold text-navy-900 border-b border-slate-100 pb-2.5 flex items-center gap-2">
+                            <span class="w-2 h-5 bg-navy-800 rounded-full"></span> Bagian A: Input Parameter BEP
+                        </h3>
+
+                        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+                            <p class="font-bold text-navy-900">Referensi Rumus Matematis:</p>
+                            <p>• <span class="font-mono font-semibold">Margin Kontribusi (CM) = P - VC</span></p>
+                            <p>• <span class="font-mono font-semibold">BEP (Unit) = FC / (P - VC)</span></p>
+                            <p>• <span class="font-mono font-semibold">BEP (Rp) = FC / [1 - (VC / P)]</span></p>
+                            <p>• <span class="font-mono font-semibold">Volume Target Laba = (FC + Target Laba) / CM</span></p>
+                        </div>
+
+                        <div class="space-y-3">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">Biaya Tetap Total / Fixed Cost (FC) [Rp] <span class="text-red-500">*</span></label>
+                                <input type="number" id="bepFC" oninput="saveAllDrafts()" placeholder="Contoh: 45000000" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold focus:ring-2 focus:ring-navy-800 focus:outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">Biaya Variabel per Unit / Variable Cost (VC) [Rp] <span class="text-red-500">*</span></label>
+                                <input type="number" id="bepVC" oninput="saveAllDrafts()" placeholder="Contoh: 125000" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold focus:ring-2 focus:ring-navy-800 focus:outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">Harga Jual per Unit / Price (P) [Rp] <span class="text-red-500">*</span></label>
+                                <input type="number" id="bepP" oninput="saveAllDrafts()" placeholder="Contoh: 275000" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold focus:ring-2 focus:ring-navy-800 focus:outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">Target Laba Operasional Diinginkan [Rp]</label>
+                                <input type="number" id="bepTarget" oninput="saveAllDrafts()" placeholder="Contoh: 30000000 (isi 0 jika tidak ada)" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold focus:ring-2 focus:ring-navy-800 focus:outline-none">
+                            </div>
+                        </div>
+
+                        <div id="bepError" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold"></div>
+
+                        <button type="button" onclick="calculateBEP()" class="w-full py-3 px-4 rounded-xl bg-navy-800 hover:bg-navy-900 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+                            Hitung & Analisis Hasil
+                        </button>
+                    </div>
+
+                    <!-- Bagian B: Panel Hasil -->
+                    <div class="lg:col-span-7 space-y-5">
+                        <div id="bepEmptyState" class="h-full min-h-[380px] bg-white rounded-2xl border-2 border-dashed border-slate-300 p-8 flex flex-col items-center justify-center text-center">
+                            <div class="w-14 h-14 rounded-2xl bg-blue-50 text-navy-800 flex items-center justify-center mb-3">
+                                <svg class="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                            </div>
+                            <h4 class="font-bold text-navy-900 text-base">Menunggu Input Data Praktikum BEP</h4>
+                            <p class="text-xs text-slate-500 max-w-md mt-1.5 leading-relaxed">
+                                Isi parameter <strong>Biaya Tetap (FC)</strong>, <strong>Biaya Variabel (VC)</strong>, dan <strong>Harga Jual (P)</strong> di samping, atau klik <strong>"Muat Contoh Kasus"</strong>, lalu klik <strong>"Hitung & Analisis Hasil"</strong>.
+                            </p>
+                        </div>
+
+                        <div id="bepResultContainer" class="hidden space-y-5 animate-fade-slide">
+                            <div id="kpi-bep" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-l-navy-800">
+                                    <p class="text-xs font-medium text-slate-500">BEP (Dalam Unit)</p>
+                                    <p id="resBepUnit" class="text-xl font-extrabold text-navy-900 mt-1">-</p>
+                                    <p class="text-[11px] text-slate-400 mt-0.5">Titik impas kuantitas</p>
+                                </div>
+                                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-l-emerald-600">
+                                    <p class="text-xs font-medium text-slate-500">BEP (Dalam Rupiah)</p>
+                                    <p id="resBepRp" class="text-base font-extrabold text-emerald-700 mt-1">-</p>
+                                    <p class="text-[11px] text-slate-400 mt-0.5">Omzet minimal impas</p>
+                                </div>
+                                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-l-blue-500">
+                                    <p class="text-xs font-medium text-slate-500">Margin Kontribusi</p>
+                                    <p id="resBepCM" class="text-base font-extrabold text-blue-700 mt-1">-</p>
+                                    <p id="resBepCMR" class="text-[11px] text-slate-400 mt-0.5">Rasio CM: -</p>
+                                </div>
+                                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-l-amber-500">
+                                    <p class="text-xs font-medium text-slate-500">Volume Target Laba</p>
+                                    <p id="resBepTargetUnit" class="text-xl font-extrabold text-amber-600 mt-1">-</p>
+                                    <p id="resBepTargetRp" class="text-[11px] text-slate-400 mt-0.5">Omzet: -</p>
+                                </div>
+                            </div>
+
+                            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                                <h4 class="font-bold text-sm text-navy-900 mb-3">Grafik Cost-Volume-Profit (TR vs TC)</h4>
+                                <div class="relative h-64 w-full">
+                                    <canvas id="chart-bep"></canvas>
+                                </div>
+                            </div>
+
+                            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
+                                <h4 class="font-bold text-sm text-navy-900 flex items-center gap-2">
+                                    <span class="w-2 h-4 bg-emerald-600 rounded-full"></span> Uraian Penjelasan & Interpretasi Manajerial
+                                </h4>
+                                <div id="uraian-bep" class="text-xs text-slate-700 space-y-2 leading-relaxed"></div>
+                            </div>
+
+                            <div id="pdfBox-bep"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ===================================================================== -->
+            <!-- MODUL 2: LINEAR PROGRAMMING (METODE GRAFIK 2 VARIABEL)                -->
+            <!-- ===================================================================== -->
+            <section id="mod-lp" class="module-section hidden space-y-6">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                    <div>
+                        <span class="text-xs font-bold uppercase tracking-wider text-emerald-600">Modul 02 • Optimasi Alokasi Sumber Daya</span>
+                        <h2 class="text-xl font-bold text-navy-900">Linear Programming (Metode Grafik 2 Variabel)</h2>
+                        <p class="text-sm text-slate-500 mt-0.5">Isi koefisien fungsi tujuan (Z) dan batas kendala (≤) untuk menemukan titik sudut optimal.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="loadSampleLP()" class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-navy-800 border border-blue-200 text-xs font-semibold transition cursor-pointer">
+                            📋 Muat Contoh Kasus
+                        </button>
+                        <button type="button" onclick="resetFormLP()" class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition cursor-pointer">
+                            ↺ Kosongkan Form
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <div class="lg:col-span-5 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                        <h3 class="font-bold text-navy-900 border-b border-slate-100 pb-2.5 flex items-center gap-2">
+                            <span class="w-2 h-5 bg-navy-800 rounded-full"></span> Bagian A: Input Model Matematis LP
+                        </h3>
+
+                        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+                            <p class="font-bold text-navy-900">Referensi Rumus Matematis:</p>
+                            <p>• Fungsi Tujuan: <span class="font-mono font-semibold">Z = C₁X₁ + C₂X₂</span></p>
+                            <p>• Kendala ke-i: <span class="font-mono font-semibold">aᵢ₁X₁ + aᵢ₂X₂ ≤ bᵢ</span>, dengan <span class="font-mono font-semibold">X₁, X₂ ≥ 0</span></p>
+                        </div>
+
+                        <div class="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <label class="text-xs font-bold text-navy-900 uppercase">Tujuan Optimasi</label>
+                                <select id="lpType" onchange="saveAllDrafts()" class="rounded-lg border border-blue-300 bg-white px-2.5 py-1 text-xs font-bold text-navy-900">
+                                    <option value="max" selected>Maksimasi (Max Z)</option>
+                                    <option value="min">Minimasi (Min Z)</option>
+                                </select>
+                            </div>
+                            <div class="flex items-center gap-2 text-sm font-semibold">
+                                <span>Z =</span>
+                                <input type="number" id="lpC1" oninput="saveAllDrafts()" placeholder="C₁" class="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-center">
+                                <span>X₁ +</span>
+                                <input type="number" id="lpC2" oninput="saveAllDrafts()" placeholder="C₂" class="w-20 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-center">
+                                <span>X₂</span>
+                            </div>
+                        </div>
+
+                        <div class="space-y-2.5">
+                            <label class="block text-xs font-bold text-slate-700 uppercase">Fungsi Kendala (Constraints ≤)</label>
+                            <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/60">
+                                <span class="text-[11px] font-semibold text-slate-500 block mb-1">Kendala 1 (Contoh: Jam Mesin)</span>
+                                <div class="flex items-center gap-1.5 text-sm font-medium">
+                                    <input type="number" id="lpA11" oninput="saveAllDrafts()" placeholder="a₁₁" class="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 text-center">
+                                    <span>X₁ +</span>
+                                    <input type="number" id="lpA12" oninput="saveAllDrafts()" placeholder="a₁₂" class="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 text-center">
+                                    <span>X₂ ≤</span>
+                                    <input type="number" id="lpB1" oninput="saveAllDrafts()" placeholder="b₁" class="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 text-center font-bold text-navy-800">
+                                </div>
+                            </div>
+                            <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/60">
+                                <span class="text-[11px] font-semibold text-slate-500 block mb-1">Kendala 2 (Contoh: Bahan Baku)</span>
+                                <div class="flex items-center gap-1.5 text-sm font-medium">
+                                    <input type="number" id="lpA21" oninput="saveAllDrafts()" placeholder="a₂₁" class="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 text-center">
+                                    <span>X₁ +</span>
+                                    <input type="number" id="lpA22" oninput="saveAllDrafts()" placeholder="a₂₂" class="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 text-center">
+                                    <span>X₂ ≤</span>
+                                    <input type="number" id="lpB2" oninput="saveAllDrafts()" placeholder="b₂" class="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 text-center font-bold text-navy-800">
+                                </div>
+                            </div>
+                            <div class="p-3 rounded-xl border border-slate-200 bg-slate-50/60">
+                                <span class="text-[11px] font-semibold text-slate-500 block mb-1">Kendala 3 (Opsional)</span>
+                                <div class="flex items-center gap-1.5 text-sm font-medium">
+                                    <input type="number" id="lpA31" oninput="saveAllDrafts()" placeholder="a₃₁" class="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 text-center">
+                                    <span>X₁ +</span>
+                                    <input type="number" id="lpA32" oninput="saveAllDrafts()" placeholder="a₃₂" class="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 text-center">
+                                    <span>X₂ ≤</span>
+                                    <input type="number" id="lpB3" oninput="saveAllDrafts()" placeholder="b₃" class="w-20 rounded-lg border border-slate-300 bg-white px-2 py-1 text-center font-bold text-navy-800">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="lpError" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold"></div>
+
+                        <button type="button" onclick="calculateLP()" class="w-full py-3 px-4 rounded-xl bg-navy-800 hover:bg-navy-900 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+                            Hitung & Analisis Hasil
+                        </button>
+                    </div>
+
+                    <div class="lg:col-span-7 space-y-5">
+                        <div id="lpEmptyState" class="h-full min-h-[420px] bg-white rounded-2xl border-2 border-dashed border-slate-300 p-8 flex flex-col items-center justify-center text-center">
+                            <h4 class="font-bold text-navy-900 text-base">Menunggu Input Formulasi Linear Programming</h4>
+                            <p class="text-xs text-slate-500 max-w-md mt-1.5 leading-relaxed">
+                                Masukkan koefisien <strong>Fungsi Tujuan (Z)</strong> dan minimal satu <strong>Fungsi Kendala</strong> di sebelah kiri, atau klik <strong>"Muat Contoh Kasus"</strong>, lalu klik <strong>"Hitung & Analisis Hasil"</strong>.
+                            </p>
+                        </div>
+
+                        <div id="lpResultContainer" class="hidden space-y-5 animate-fade-slide">
+                            <div id="kpi-lp" class="grid grid-cols-3 gap-3.5">
+                                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-l-navy-800">
+                                    <p class="text-xs font-medium text-slate-500">Solusi Optimal X₁*</p>
+                                    <p id="resLpX1" class="text-2xl font-extrabold text-navy-900 mt-1">-</p>
+                                </div>
+                                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-l-blue-600">
+                                    <p class="text-xs font-medium text-slate-500">Solusi Optimal X₂*</p>
+                                    <p id="resLpX2" class="text-2xl font-extrabold text-blue-700 mt-1">-</p>
+                                </div>
+                                <div class="bg-emerald-600 text-white p-4 rounded-2xl shadow-sm">
+                                    <p class="text-xs font-medium text-emerald-100">Nilai Optimal (Z*)</p>
+                                    <p id="resLpZ" class="text-2xl font-extrabold mt-1">-</p>
+                                </div>
+                            </div>
+
+                            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                                <h4 class="font-bold text-sm text-navy-900 mb-3">Tabel Evaluasi Titik Sudut (Extreme Corner Points)</h4>
+                                <div class="overflow-x-auto">
+                                    <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                                        <thead>
+                                            <tr class="border-b border-slate-200 text-slate-500 bg-slate-50">
+                                                <th class="py-2 px-3">Titik</th>
+                                                <th class="py-2 px-3">Koordinat (X₁, X₂)</th>
+                                                <th class="py-2 px-3">Nilai Z</th>
+                                                <th class="py-2 px-3">Status Solusi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="lpCornerBody" class="divide-y divide-slate-100"></tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                                <h4 class="font-bold text-sm text-navy-900 mb-3">Grafik Daerah Layak (Feasible Region) & Titik Optimal</h4>
+                                <div class="relative h-64 w-full">
+                                    <canvas id="chart-lp"></canvas>
+                                </div>
+                            </div>
+
+                            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
+                                <h4 class="font-bold text-sm text-navy-900 flex items-center gap-2">
+                                    <span class="w-2 h-4 bg-emerald-600 rounded-full"></span> Uraian Penjelasan & Interpretasi Manajerial
+                                </h4>
+                                <div id="uraian-lp" class="text-xs text-slate-700 space-y-2 leading-relaxed"></div>
+                            </div>
+
+                            <div id="pdfBox-lp"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ===================================================================== -->
+            <!-- MODUL 3: TRANSPORTATION PROBLEM (NWC & VAM)                           -->
+            <!-- ===================================================================== -->
+            <section id="mod-trans" class="module-section hidden space-y-6">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                    <div>
+                        <span class="text-xs font-bold uppercase tracking-wider text-emerald-600">Modul 03 • Optimasi Distribusi Logistik</span>
+                        <h2 class="text-xl font-bold text-navy-900">Transportation Problem (Northwest Corner & VAM)</h2>
+                        <p class="text-sm text-slate-500 mt-0.5">Isi matriks biaya pengiriman per unit (cᵢⱼ), kapasitas Supply (Sᵢ), dan permintaan Demand (Dⱼ).</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="loadSampleTrans()" class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-navy-800 border border-blue-200 text-xs font-semibold transition cursor-pointer">
+                            📋 Muat Contoh Kasus
+                        </button>
+                        <button type="button" onclick="resetFormTrans()" class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition cursor-pointer">
+                            ↺ Kosongkan Form
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="font-bold text-navy-900 flex items-center gap-2">
+                            <span class="w-2 h-5 bg-navy-800 rounded-full"></span> Bagian A: Input Matriks Biaya (Ribu Rp/Unit), Supply & Demand
+                        </h3>
+                        <span class="text-xs font-mono bg-slate-100 px-3 py-1 rounded-lg text-slate-700">Rumus: Min Z = Σ Σ cᵢⱼ · xᵢⱼ</span>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-center border-collapse text-sm">
+                            <thead>
+                                <tr class="bg-navy-900 text-white">
+                                    <th class="p-3 rounded-tl-xl text-left">Sumber \ Tujuan</th>
+                                    <th class="p-3">Gudang Jakarta (D₁)</th>
+                                    <th class="p-3">Gudang Bandung (D₂)</th>
+                                    <th class="p-3">Gudang Surabaya (D₃)</th>
+                                    <th class="p-3 bg-amber-600 rounded-tr-xl">Supply (Sᵢ)</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-200 border border-slate-200">
+                                <tr>
+                                    <td class="p-3 font-bold text-left bg-slate-50">Pabrik Cikarang (S₁)</td>
+                                    <td class="p-2"><input type="number" id="tc_0_0" oninput="saveAllDrafts()" placeholder="c₁₁" class="w-20 text-center font-semibold border border-slate-300 rounded-lg py-1.5"></td>
+                                    <td class="p-2"><input type="number" id="tc_0_1" oninput="saveAllDrafts()" placeholder="c₁₂" class="w-20 text-center font-semibold border border-slate-300 rounded-lg py-1.5"></td>
+                                    <td class="p-2"><input type="number" id="tc_0_2" oninput="saveAllDrafts()" placeholder="c₁₃" class="w-20 text-center font-semibold border border-slate-300 rounded-lg py-1.5"></td>
+                                    <td class="p-2 bg-amber-50"><input type="number" id="ts_0" oninput="saveAllDrafts()" placeholder="S₁" class="w-24 text-center font-bold text-amber-800 border border-amber-300 bg-white rounded-lg py-1.5"></td>
+                                </tr>
+                                <tr>
+                                    <td class="p-3 font-bold text-left bg-slate-50">Pabrik Karawang (S₂)</td>
+                                    <td class="p-2"><input type="number" id="tc_1_0" oninput="saveAllDrafts()" placeholder="c₂₁" class="w-20 text-center font-semibold border border-slate-300 rounded-lg py-1.5"></td>
+                                    <td class="p-2"><input type="number" id="tc_1_1" oninput="saveAllDrafts()" placeholder="c₂₂" class="w-20 text-center font-semibold border border-slate-300 rounded-lg py-1.5"></td>
+                                    <td class="p-2"><input type="number" id="tc_1_2" oninput="saveAllDrafts()" placeholder="c₂₃" class="w-20 text-center font-semibold border border-slate-300 rounded-lg py-1.5"></td>
+                                    <td class="p-2 bg-amber-50"><input type="number" id="ts_1" oninput="saveAllDrafts()" placeholder="S₂" class="w-24 text-center font-bold text-amber-800 border border-amber-300 bg-white rounded-lg py-1.5"></td>
+                                </tr>
+                                <tr>
+                                    <td class="p-3 font-bold text-left bg-slate-50">Pabrik Tangerang (S₃)</td>
+                                    <td class="p-2"><input type="number" id="tc_2_0" oninput="saveAllDrafts()" placeholder="c₃₁" class="w-20 text-center font-semibold border border-slate-300 rounded-lg py-1.5"></td>
+                                    <td class="p-2"><input type="number" id="tc_2_1" oninput="saveAllDrafts()" placeholder="c₃₂" class="w-20 text-center font-semibold border border-slate-300 rounded-lg py-1.5"></td>
+                                    <td class="p-2"><input type="number" id="tc_2_2" oninput="saveAllDrafts()" placeholder="c₃₃" class="w-20 text-center font-semibold border border-slate-300 rounded-lg py-1.5"></td>
+                                    <td class="p-2 bg-amber-50"><input type="number" id="ts_2" oninput="saveAllDrafts()" placeholder="S₃" class="w-24 text-center font-bold text-amber-800 border border-amber-300 bg-white rounded-lg py-1.5"></td>
+                                </tr>
+                                <tr class="bg-blue-50/70 font-bold">
+                                    <td class="p-3 text-left text-navy-900">Demand (Dⱼ)</td>
+                                    <td class="p-2"><input type="number" id="td_0" oninput="saveAllDrafts()" placeholder="D₁" class="w-24 text-center font-bold text-navy-900 border border-blue-300 bg-white rounded-lg py-1.5"></td>
+                                    <td class="p-2"><input type="number" id="td_1" oninput="saveAllDrafts()" placeholder="D₂" class="w-24 text-center font-bold text-navy-900 border border-blue-300 bg-white rounded-lg py-1.5"></td>
+                                    <td class="p-2"><input type="number" id="td_2" oninput="saveAllDrafts()" placeholder="D₃" class="w-24 text-center font-bold text-navy-900 border border-blue-300 bg-white rounded-lg py-1.5"></td>
+                                    <td class="p-3 text-navy-900 text-xs" id="transSumBadge">Total S / D</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div id="transError" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold"></div>
+
+                    <div class="flex justify-end">
+                        <button type="button" onclick="calculateTrans()" class="w-full sm:w-auto py-3 px-6 rounded-xl bg-navy-800 hover:bg-navy-900 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+                            Hitung & Analisis Hasil
+                        </button>
+                    </div>
+                </div>
+
+                <div id="transEmptyState" class="bg-white rounded-2xl border-2 border-dashed border-slate-300 p-8 text-center">
+                    <h4 class="font-bold text-navy-900 text-base">Menunggu Input Matriks Transportasi</h4>
+                    <p class="text-xs text-slate-500 max-w-lg mx-auto mt-1">
+                        Lengkapi seluruh sel biaya pengiriman, kapasitas Supply, dan permintaan Demand di atas, atau klik <strong>"Muat Contoh Kasus"</strong>, lalu klik <strong>"Hitung & Analisis Hasil"</strong>.
+                    </p>
+                </div>
+
+                <div id="transResultContainer" class="hidden space-y-5 animate-fade-slide">
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                            <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
+                                <div>
+                                    <span class="text-xs font-bold text-slate-400 uppercase">Metode Solusi Awal 1</span>
+                                    <h4 class="font-bold text-navy-900">Northwest Corner (NWC)</h4>
+                                </div>
+                                <div class="text-right">
+                                    <span class="text-xs text-slate-500 block">Total Biaya NWC</span>
+                                    <span id="nwcCostLabel" class="text-lg font-extrabold text-amber-600">-</span>
+                                </div>
+                            </div>
+                            <div id="nwcTableWrap" class="overflow-x-auto"></div>
+                        </div>
+
+                        <div class="bg-white p-5 rounded-2xl border-2 border-emerald-500/40 shadow-sm">
+                            <div class="flex items-center justify-between border-b border-slate-100 pb-3 mb-3">
+                                <div>
+                                    <span class="text-xs font-bold text-emerald-600 uppercase">Metode Pendekatan Optimal</span>
+                                    <h4 class="font-bold text-navy-900">Vogel's Approximation Method (VAM)</h4>
+                                </div>
+                                <div class="text-right">
+                                    <span class="text-xs text-slate-500 block">Total Biaya VAM</span>
+                                    <span id="vamCostLabel" class="text-lg font-extrabold text-emerald-600">-</span>
+                                </div>
+                            </div>
+                            <div id="vamTableWrap" class="overflow-x-auto"></div>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                        <h4 class="font-bold text-sm text-navy-900 mb-3">Grafik Perbandingan Total Biaya Distribusi (NWC vs VAM)</h4>
+                        <div class="relative h-56 w-full">
+                            <canvas id="chart-trans"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
+                        <h4 class="font-bold text-sm text-navy-900 flex items-center gap-2">
+                            <span class="w-2 h-4 bg-emerald-600 rounded-full"></span> Uraian Penjelasan & Rekomendasi Rute Logistik
+                        </h4>
+                        <div id="uraian-trans" class="text-xs text-slate-700 space-y-2 leading-relaxed"></div>
+                    </div>
+
+                    <div id="pdfBox-trans"></div>
+                </div>
+            </section>
+
+            <!-- ===================================================================== -->
+            <!-- MODUL 4: NETWORK MODELS (PERT / CPM)                                  -->
+            <!-- ===================================================================== -->
+            <section id="mod-pert" class="module-section hidden space-y-6">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                    <div>
+                        <span class="text-xs font-bold uppercase tracking-wider text-emerald-600">Modul 04 • Manajemen Proyek Sistem Informasi</span>
+                        <h2 class="text-xl font-bold text-navy-900">Network Models: PERT & Critical Path Method (CPM)</h2>
+                        <p class="text-sm text-slate-500 mt-0.5">Isi aktivitas proyek, kegiatan pendahulu (Predecessor), serta waktu Optimis (a), Normal (m), dan Pesimis (b).</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="loadSamplePERT()" class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-navy-800 border border-blue-200 text-xs font-semibold transition cursor-pointer">
+                            📋 Muat Contoh Kasus
+                        </button>
+                        <button type="button" onclick="resetFormPERT()" class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition cursor-pointer">
+                            ↺ Kosongkan Form
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h3 class="font-bold text-navy-900 flex items-center gap-2">
+                            <span class="w-2 h-5 bg-navy-800 rounded-full"></span> Bagian A: Input Aktivitas & Estimasi Durasi Tiga Titik (Minggu)
+                        </h3>
+                        <span class="text-xs font-mono bg-slate-100 px-3 py-1 rounded-lg text-slate-700">Rumus: te = (a + 4m + b)/6 | Slack = LS - ES</span>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                            <thead>
+                                <tr class="bg-navy-900 text-white">
+                                    <th class="p-2.5 rounded-tl-xl">Kode</th>
+                                    <th class="p-2.5">Nama / Deskripsi Aktivitas</th>
+                                    <th class="p-2.5 text-center">Predecessor</th>
+                                    <th class="p-2.5 text-center">Optimis (a)</th>
+                                    <th class="p-2.5 text-center">Normal (m)</th>
+                                    <th class="p-2.5 text-center rounded-tr-xl">Pesimis (b)</th>
+                                </tr>
+                            </thead>
+                            <tbody id="pertInputRows" class="divide-y divide-slate-200 border border-slate-200"></tbody>
+                        </table>
+                    </div>
+
+                    <div id="pertError" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold"></div>
+
+                    <div class="flex justify-end">
+                        <button type="button" onclick="calculatePERT()" class="w-full sm:w-auto py-3 px-6 rounded-xl bg-navy-800 hover:bg-navy-900 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+                            Hitung & Analisis Hasil
+                        </button>
+                    </div>
+                </div>
+
+                <div id="pertEmptyState" class="bg-white rounded-2xl border-2 border-dashed border-slate-300 p-8 text-center">
+                    <h4 class="font-bold text-navy-900 text-base">Menunggu Input Data Aktivitas Proyek</h4>
+                    <p class="text-xs text-slate-500 max-w-lg mx-auto mt-1">
+                        Isi waktu Optimis (a), Normal (m), dan Pesimis (b) pada tabel aktivitas di atas, atau klik <strong>"Muat Contoh Kasus"</strong>, lalu klik <strong>"Hitung & Analisis Hasil"</strong>.
+                    </p>
+                </div>
+
+                <div id="pertResultContainer" class="hidden space-y-5 animate-fade-slide">
+                    <div id="kpi-pert" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-l-navy-800">
+                            <p class="text-xs font-medium text-slate-500">Total Durasi Proyek (Expected)</p>
+                            <p id="resPertDur" class="text-2xl font-extrabold text-navy-900 mt-1">-</p>
+                        </div>
+                        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-l-red-600">
+                            <p class="text-xs font-medium text-slate-500">Jalur Kritis (Critical Path)</p>
+                            <p id="resPertPath" class="text-lg font-extrabold text-red-600 mt-1">-</p>
+                        </div>
+                        <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-l-amber-500">
+                            <p class="text-xs font-medium text-slate-500">Standar Deviasi Jalur Kritis (σ)</p>
+                            <p id="resPertStd" class="text-2xl font-extrabold text-amber-600 mt-1">-</p>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                        <h4 class="font-bold text-sm text-navy-900 mb-3">Tabel Perhitungan Jadwal Forward-Backward Pass & Slack</h4>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead>
+                                    <tr class="bg-slate-100 text-slate-700 border-b border-slate-300">
+                                        <th class="p-2.5">Kode</th>
+                                        <th class="p-2.5">Aktivitas</th>
+                                        <th class="p-2.5 text-center">Pred</th>
+                                        <th class="p-2.5 text-center">te</th>
+                                        <th class="p-2.5 text-center">ES / EF</th>
+                                        <th class="p-2.5 text-center">LS / LF</th>
+                                        <th class="p-2.5 text-center">Slack</th>
+                                        <th class="p-2.5 text-center">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="pertResultRows" class="divide-y divide-slate-200"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                        <h4 class="font-bold text-sm text-navy-900 mb-3">Grafik Durasi Ekspektasi (te) & Slack per Aktivitas (Merah = Kritis)</h4>
+                        <div class="relative h-60 w-full">
+                            <canvas id="chart-pert"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
+                        <h4 class="font-bold text-sm text-navy-900 flex items-center gap-2">
+                            <span class="w-2 h-4 bg-emerald-600 rounded-full"></span> Uraian Penjelasan & Mitigasi Risiko Keterlambatan
+                        </h4>
+                        <div id="uraian-pert" class="text-xs text-slate-700 space-y-2 leading-relaxed"></div>
+                    </div>
+
+                    <div id="pdfBox-pert"></div>
+                </div>
+            </section>
+
+            <!-- ===================================================================== -->
+            <!-- MODUL 5: INVENTORY CONTROL (EOQ & ROP)                                -->
+            <!-- ===================================================================== -->
+            <section id="mod-eoq" class="module-section hidden space-y-6">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                    <div>
+                        <span class="text-xs font-bold uppercase tracking-wider text-emerald-600">Modul 05 • Pengendalian Persediaan</span>
+                        <h2 class="text-xl font-bold text-navy-900">Inventory Control: Economic Order Quantity (EOQ) & ROP</h2>
+                        <p class="text-sm text-slate-500 mt-0.5">Masukkan permintaan tahunan (D), biaya pesan (S), biaya simpan (H), dan waktu tunggu pengiriman (L).</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="loadSampleEOQ()" class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-navy-800 border border-blue-200 text-xs font-semibold transition cursor-pointer">
+                            📋 Muat Contoh Kasus
+                        </button>
+                        <button type="button" onclick="resetFormEOQ()" class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition cursor-pointer">
+                            ↺ Kosongkan Form
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <div class="lg:col-span-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                        <h3 class="font-bold text-navy-900 border-b border-slate-100 pb-2.5 flex items-center gap-2">
+                            <span class="w-2 h-5 bg-navy-800 rounded-full"></span> Bagian A: Input Parameter EOQ
+                        </h3>
+
+                        <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
+                            <p class="font-bold text-navy-900">Referensi Rumus Matematis:</p>
+                            <p>• <span class="font-mono font-semibold">EOQ (Q*) = √[(2 × D × S) / H]</span></p>
+                            <p>• <span class="font-mono font-semibold">ROP = (D / Hari Kerja) × L</span></p>
+                            <p>• <span class="font-mono font-semibold">TIC = (D/Q* × S) + (Q*/2 × H)</span></p>
+                        </div>
+
+                        <div class="space-y-3">
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">Permintaan Tahunan / Demand (D) [Unit] <span class="text-red-500">*</span></label>
+                                <input type="number" id="eoqD" oninput="saveAllDrafts()" placeholder="Contoh: 2400" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold focus:ring-2 focus:ring-navy-800 focus:outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">Biaya Pemesanan / Ordering Cost (S) [Rp/Pesan] <span class="text-red-500">*</span></label>
+                                <input type="number" id="eoqS" oninput="saveAllDrafts()" placeholder="Contoh: 150000" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold focus:ring-2 focus:ring-navy-800 focus:outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-bold text-slate-700 mb-1">Biaya Penyimpanan / Holding Cost (H) [Rp/Unit/Thn] <span class="text-red-500">*</span></label>
+                                <input type="number" id="eoqH" oninput="saveAllDrafts()" placeholder="Contoh: 8000" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold focus:ring-2 focus:ring-navy-800 focus:outline-none">
+                            </div>
+                            <div class="grid grid-cols-2 gap-3">
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Lead Time (L) [Hari] <span class="text-red-500">*</span></label>
+                                    <input type="number" id="eoqL" oninput="saveAllDrafts()" placeholder="Contoh: 6" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold focus:ring-2 focus:ring-navy-800 focus:outline-none">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-bold text-slate-700 mb-1">Hari Kerja / Thn <span class="text-red-500">*</span></label>
+                                    <input type="number" id="eoqDays" oninput="saveAllDrafts()" placeholder="Contoh: 300" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold focus:ring-2 focus:ring-navy-800 focus:outline-none">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="eoqError" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold"></div>
+
+                        <button type="button" onclick="calculateEOQ()" class="w-full py-3 px-4 rounded-xl bg-navy-800 hover:bg-navy-900 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+                            Hitung & Analisis Hasil
+                        </button>
+                    </div>
+
+                    <div class="lg:col-span-8 space-y-5">
+                        <div id="eoqEmptyState" class="h-full min-h-[380px] bg-white rounded-2xl border-2 border-dashed border-slate-300 p-8 flex flex-col items-center justify-center text-center">
+                            <h4 class="font-bold text-navy-900 text-base">Menunggu Input Data Pengendalian Persediaan</h4>
+                            <p class="text-xs text-slate-500 max-w-md mt-1.5 leading-relaxed">
+                                Masukkan nilai <strong>Permintaan (D)</strong>, <strong>Biaya Pesan (S)</strong>, <strong>Biaya Simpan (H)</strong>, dan <strong>Lead Time (L)</strong> di samping, atau klik <strong>"Muat Contoh Kasus"</strong>, lalu klik <strong>"Hitung & Analisis Hasil"</strong>.
+                            </p>
+                        </div>
+
+                        <div id="eoqResultContainer" class="hidden space-y-5 animate-fade-slide">
+                            <div id="kpi-eoq" class="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+                                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-l-navy-800">
+                                    <p class="text-xs font-medium text-slate-500">Optimal Order (EOQ)</p>
+                                    <p id="resEoqQ" class="text-xl font-extrabold text-navy-900 mt-1">-</p>
+                                    <p class="text-[11px] text-slate-400">Kuantitas per pesan</p>
+                                </div>
+                                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-l-amber-500">
+                                    <p class="text-xs font-medium text-slate-500">Reorder Point (ROP)</p>
+                                    <p id="resEoqRop" class="text-xl font-extrabold text-amber-600 mt-1">-</p>
+                                    <p class="text-[11px] text-slate-400">Titik pesan ulang</p>
+                                </div>
+                                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-l-blue-600">
+                                    <p class="text-xs font-medium text-slate-500">Frekuensi Pesan</p>
+                                    <p id="resEoqFreq" class="text-xl font-extrabold text-blue-700 mt-1">-</p>
+                                    <p id="resEoqCycle" class="text-[11px] text-slate-400">Siklus: -</p>
+                                </div>
+                                <div class="bg-white p-4 rounded-2xl border border-slate-200 shadow-sm border-l-4 border-l-emerald-600">
+                                    <p class="text-xs font-medium text-slate-500">Total Biaya (TIC)</p>
+                                    <p id="resEoqTic" class="text-base font-extrabold text-emerald-700 mt-1">-</p>
+                                    <p class="text-[11px] text-slate-400">Biaya pesan + simpan</p>
+                                </div>
+                            </div>
+
+                            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                                <h4 class="font-bold text-sm text-navy-900 mb-3">Kurva Trade-Off Biaya Persediaan (Holding vs Ordering Cost)</h4>
+                                <div class="relative h-64 w-full">
+                                    <canvas id="chart-eoq"></canvas>
+                                </div>
+                            </div>
+
+                            <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
+                                <h4 class="font-bold text-sm text-navy-900 flex items-center gap-2">
+                                    <span class="w-2 h-4 bg-emerald-600 rounded-full"></span> Uraian Penjelasan & Kebijakan Pengendalian Persediaan
+                                </h4>
+                                <div id="uraian-eoq" class="text-xs text-slate-700 space-y-2 leading-relaxed"></div>
+                            </div>
+
+                            <div id="pdfBox-eoq"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ===================================================================== -->
+            <!-- MODUL 6: QUEUING THEORY (M/M/1) & DECISION ANALYSIS                   -->
+            <!-- ===================================================================== -->
+            <section id="mod-queue" class="module-section hidden space-y-6">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm">
+                    <div>
+                        <span class="text-xs font-bold uppercase tracking-wider text-emerald-600">Modul 06 • Sistem Antrean & Pengambilan Keputusan</span>
+                        <h2 class="text-xl font-bold text-navy-900">Teori Antrean (Model M/M/1) & Decision Analysis</h2>
+                        <p class="text-sm text-slate-500 mt-0.5">Isi parameter laju kedatangan/pelayanan antrean serta matriks payoff & probabilitas kondisi pasar.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="loadSampleQueue()" class="px-3.5 py-2 rounded-xl bg-blue-50 hover:bg-blue-100 text-navy-800 border border-blue-200 text-xs font-semibold transition cursor-pointer">
+                            📋 Muat Contoh Kasus
+                        </button>
+                        <button type="button" onclick="resetFormQueue()" class="px-3.5 py-2 rounded-xl border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-700 transition cursor-pointer">
+                            ↺ Kosongkan Form
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Bagian A1: Input Antrean -->
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                        <h3 class="font-bold text-navy-900 flex items-center gap-2">
+                            <span class="w-2 h-5 bg-navy-800 rounded-full"></span> Bagian A1: Parameter Sistem Antrean Saluran Tunggal (M/M/1)
+                        </h3>
+                        <span class="text-xs font-mono bg-slate-100 px-3 py-1 rounded-lg text-slate-700">Syarat: λ &lt; μ | ρ = λ/μ | Lq = λ² / [μ(μ - λ)]</span>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Tingkat Kedatangan Rata-rata (λ) [Pelanggan/Jam] <span class="text-red-500">*</span></label>
+                            <input type="number" id="qLambda" oninput="saveAllDrafts()" step="0.5" placeholder="Contoh: 12" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold focus:ring-2 focus:ring-navy-800 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Tingkat Pelayanan Rata-rata (μ) [Pelanggan/Jam] <span class="text-red-500">*</span></label>
+                            <input type="number" id="qMu" oninput="saveAllDrafts()" step="0.5" placeholder="Contoh: 15" class="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm font-semibold focus:ring-2 focus:ring-navy-800 focus:outline-none">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Bagian A2: Input Decision Analysis -->
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                        <h3 class="font-bold text-navy-900 flex items-center gap-2">
+                            <span class="w-2 h-5 bg-amber-500 rounded-full"></span> Bagian A2: Matriks Payoff & Probabilitas Keputusan (Rp Juta)
+                        </h3>
+                        <span class="text-xs font-mono bg-slate-100 px-3 py-1 rounded-lg text-slate-700">Rumus EMVᵢ = Σ (Payoffᵢⱼ × Pⱼ) | Total Pⱼ = 1.00</span>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                            <thead>
+                                <tr class="bg-navy-900 text-white">
+                                    <th class="p-3 rounded-tl-xl">Alternatif Strategi</th>
+                                    <th class="p-3 text-center">Permintaan Tinggi<br><span class="text-[11px] font-normal text-amber-300">P₁ = <input type="number" id="dp_0" oninput="saveAllDrafts()" placeholder="0.30" step="0.05" class="w-16 text-center text-navy-900 font-bold rounded px-1"></span></th>
+                                    <th class="p-3 text-center">Permintaan Sedang<br><span class="text-[11px] font-normal text-amber-300">P₂ = <input type="number" id="dp_1" oninput="saveAllDrafts()" placeholder="0.50" step="0.05" class="w-16 text-center text-navy-900 font-bold rounded px-1"></span></th>
+                                    <th class="p-3 text-center rounded-tr-xl">Permintaan Rendah<br><span class="text-[11px] font-normal text-amber-300">P₃ = <input type="number" id="dp_2" oninput="saveAllDrafts()" placeholder="0.20" step="0.05" class="w-16 text-center text-navy-900 font-bold rounded px-1"></span></th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-200 border border-slate-200">
+                                <tr>
+                                    <td class="p-2.5 font-bold bg-slate-50">A1: Data Center Mandiri</td>
+                                    <td class="p-2 text-center"><input type="number" id="dv_0_0" oninput="saveAllDrafts()" placeholder="450" class="w-24 text-center border border-slate-300 rounded-lg py-1.5 font-semibold"></td>
+                                    <td class="p-2 text-center"><input type="number" id="dv_0_1" oninput="saveAllDrafts()" placeholder="220" class="w-24 text-center border border-slate-300 rounded-lg py-1.5 font-semibold"></td>
+                                    <td class="p-2 text-center"><input type="number" id="dv_0_2" oninput="saveAllDrafts()" placeholder="-120" class="w-24 text-center border border-slate-300 rounded-lg py-1.5 font-semibold"></td>
+                                </tr>
+                                <tr>
+                                    <td class="p-2.5 font-bold bg-slate-50">A2: Hybrid Cloud Server</td>
+                                    <td class="p-2 text-center"><input type="number" id="dv_1_0" oninput="saveAllDrafts()" placeholder="320" class="w-24 text-center border border-slate-300 rounded-lg py-1.5 font-semibold"></td>
+                                    <td class="p-2 text-center"><input type="number" id="dv_1_1" oninput="saveAllDrafts()" placeholder="260" class="w-24 text-center border border-slate-300 rounded-lg py-1.5 font-semibold"></td>
+                                    <td class="p-2 text-center"><input type="number" id="dv_1_2" oninput="saveAllDrafts()" placeholder="40" class="w-24 text-center border border-slate-300 rounded-lg py-1.5 font-semibold"></td>
+                                </tr>
+                                <tr>
+                                    <td class="p-2.5 font-bold bg-slate-50">A3: Full Managed Cloud</td>
+                                    <td class="p-2 text-center"><input type="number" id="dv_2_0" oninput="saveAllDrafts()" placeholder="180" class="w-24 text-center border border-slate-300 rounded-lg py-1.5 font-semibold"></td>
+                                    <td class="p-2 text-center"><input type="number" id="dv_2_1" oninput="saveAllDrafts()" placeholder="160" class="w-24 text-center border border-slate-300 rounded-lg py-1.5 font-semibold"></td>
+                                    <td class="p-2 text-center"><input type="number" id="dv_2_2" oninput="saveAllDrafts()" placeholder="100" class="w-24 text-center border border-slate-300 rounded-lg py-1.5 font-semibold"></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div id="queueError" class="hidden p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold"></div>
+
+                    <div class="flex justify-end">
+                        <button type="button" onclick="calculateQueue()" class="w-full sm:w-auto py-3 px-6 rounded-xl bg-navy-800 hover:bg-navy-900 text-white font-bold text-sm shadow-md transition flex items-center justify-center gap-2 cursor-pointer">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+                            Hitung & Analisis Hasil
+                        </button>
+                    </div>
+                </div>
+
+                <div id="queueEmptyState" class="bg-white rounded-2xl border-2 border-dashed border-slate-300 p-8 text-center">
+                    <h4 class="font-bold text-navy-900 text-base">Menunggu Input Data Antrean M/M/1 & Matriks Keputusan</h4>
+                    <p class="text-xs text-slate-500 max-w-lg mx-auto mt-1">
+                        Lengkapi parameter <strong>λ dan μ</strong> serta nilai <strong>Matriks Payoff & Probabilitas (ΣP = 1.00)</strong> di atas, atau klik <strong>"Muat Contoh Kasus"</strong>, lalu klik <strong>"Hitung & Analisis Hasil"</strong>.
+                    </p>
+                </div>
+
+                <div id="queueResultContainer" class="hidden space-y-6 animate-fade-slide">
+                    <!-- Hasil Antrean -->
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                        <h4 class="font-bold text-sm text-navy-900">1. Kinerja Sistem Antrean M/M/1</h4>
+                        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                            <div class="p-3 rounded-xl bg-blue-50/70 border border-blue-200">
+                                <span class="text-[11px] text-slate-500 block">Utilisasi (ρ)</span>
+                                <span id="resQRho" class="text-lg font-extrabold text-navy-900">-</span>
+                            </div>
+                            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                                <span class="text-[11px] text-slate-500 block">Prob. Kosong (P₀)</span>
+                                <span id="resQP0" class="text-lg font-extrabold text-slate-800">-</span>
+                            </div>
+                            <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200">
+                                <span class="text-[11px] text-slate-500 block">Antrean (Lq)</span>
+                                <span id="resQLq" class="text-lg font-extrabold text-amber-700">-</span>
+                            </div>
+                            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                                <span class="text-[11px] text-slate-500 block">Dalam Sistem (Ls)</span>
+                                <span id="resQLs" class="text-lg font-extrabold text-slate-800">-</span>
+                            </div>
+                            <div class="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                                <span class="text-[11px] text-slate-500 block">Tunggu Antrean (Wq)</span>
+                                <span id="resQWq" class="text-lg font-extrabold text-emerald-700">-</span>
+                            </div>
+                            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                                <span class="text-[11px] text-slate-500 block">Total Sistem (Ws)</span>
+                                <span id="resQWs" class="text-lg font-extrabold text-slate-800">-</span>
+                            </div>
+                        </div>
+                        <div class="relative h-52 w-full">
+                            <canvas id="chart-queue-1"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- Hasil Decision Analysis -->
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+                        <h4 class="font-bold text-sm text-navy-900">2. Evaluasi Kriteria Keputusan (Maximax, Maximin, Minimax Regret & EMV)</h4>
+                        <div id="decisionSummaryCards" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead>
+                                    <tr class="bg-slate-100 text-slate-700 border-b border-slate-300">
+                                        <th class="p-2.5">Alternatif</th>
+                                        <th class="p-2.5 text-center">Maximax</th>
+                                        <th class="p-2.5 text-center">Maximin</th>
+                                        <th class="p-2.5 text-center">Max Regret</th>
+                                        <th class="p-2.5 text-center bg-emerald-100 text-emerald-900">EMV (Rp Juta)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="decisionResultRows" class="divide-y divide-slate-200"></tbody>
+                            </table>
+                        </div>
+                        <div class="relative h-52 w-full">
+                            <canvas id="chart-queue-2"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-2.5">
+                        <h4 class="font-bold text-sm text-navy-900 flex items-center gap-2">
+                            <span class="w-2 h-4 bg-emerald-600 rounded-full"></span> Uraian Penjelasan & Rekomendasi Manajerial
+                        </h4>
+                        <div id="uraian-queue" class="text-xs text-slate-700 space-y-2 leading-relaxed"></div>
+                    </div>
+
+                    <div id="pdfBox-queue"></div>
+                </div>
+            </section>
+
+        </main>
+
+        <!-- FOOTER -->
+        <footer class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 mt-8 border-t border-slate-200 text-center sm:flex sm:items-center sm:justify-between text-xs text-slate-500">
+            <div>
+                <p class="font-medium text-slate-600">Laboratorium Quantitative Methods • Prodi Sistem Informasi FTIKV ISTA</p>
+                <p class="text-[11px] text-slate-400 mt-0.5">Mata Kuliah: Manajemen Sains</p>
+            </div>
+            <p class="mt-2 sm:mt-0 font-semibold text-slate-600">© 2026 Purwanto. All Rights Reserved. | Version 1.0</p>
+        </footer>
+
+    </div>
+
+    <!-- ========================================================================= -->
+    <!-- SCRIPT KOMPUTASI, RENDER PDF MARGIN BAWAH AMAN & AKSES CADANGAN           -->
+    <!-- ========================================================================= -->
+    <script>
+        const fmtRp = (n) => 'Rp ' + Math.round(n).toLocaleString('id-ID');
+        const fmtNum = (n, d = 2) => Number(n).toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
+        const getDateStr = () => new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+
+        function showToast(msg) {
+            const box = document.getElementById('toastNotification');
+            const textEl = document.getElementById('toastText');
+            if (!box || !textEl) return;
+            textEl.innerText = msg;
+            box.classList.remove('hidden');
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => box.classList.add('hidden'), 5000);
+        }
+
+        const charts = { bep: null, lp: null, trans: null, pert: null, eoq: null, q1: null, q2: null };
+        let lastBlobUrl = null;
+        let lastPdfFilename = 'Laporan_QM.pdf';
+
+        const autoConclusions = { bep: '', lp: '', trans: '', pert: '', eoq: '', queue: '' };
+        const plainTextReports = { bep: '', lp: '', trans: '', pert: '', eoq: '', queue: '' };
+
+        const MODULES = {
+            bep: { code: 'QM-01', short: 'BEP', name: 'Modul 01: Break-Even Point (BEP) & CVP Analysis' },
+            lp: { code: 'QM-02', short: 'LP_Grafik', name: 'Modul 02: Linear Programming (Metode Grafik 2 Variabel)' },
+            trans: { code: 'QM-03', short: 'Transportation', name: 'Modul 03: Transportation Problem (NWC & VAM)' },
+            pert: { code: 'QM-04', short: 'PERT_CPM', name: 'Modul 04: Network Models (PERT & CPM)' },
+            eoq: { code: 'QM-05', short: 'EOQ_Inventory', name: 'Modul 05: Inventory Control (EOQ & ROP)' },
+            queue: { code: 'QM-06', short: 'Antrean_Decision', name: 'Modul 06: Teori Antrean (M/M/1) & Decision Analysis' }
+        };
+
+        // =========================================================================
+        // NAVIGASI TAB
+        // =========================================================================
+        function switchTab(modKey) {
+            document.querySelectorAll('.module-section').forEach(sec => sec.classList.add('hidden'));
+            const activeSec = document.getElementById('mod-' + modKey);
+            if (activeSec) activeSec.classList.remove('hidden');
+
+            document.querySelectorAll('#moduleTabs button').forEach(btn => {
+                btn.classList.remove('tab-active');
+                btn.classList.add('text-slate-600', 'hover:bg-slate-100');
+                const badge = btn.querySelector('span');
+                if (badge) {
+                    badge.classList.remove('bg-white/20', 'text-white');
+                    badge.classList.add('bg-slate-200', 'text-slate-700');
+                }
+            });
+
+            const activeBtn = document.getElementById('tab-' + modKey);
+            if (activeBtn) {
+                activeBtn.classList.add('tab-active');
+                activeBtn.classList.remove('text-slate-600', 'hover:bg-slate-100');
+                const activeBadge = activeBtn.querySelector('span');
+                if (activeBadge) {
+                    activeBadge.classList.remove('bg-slate-200', 'text-slate-700');
+                    activeBadge.classList.add('bg-white/20', 'text-white');
+                }
+            }
+        }
+
+        // =========================================================================
+        // RENDER KOTAK IDENTITAS PRAKTIKAN, DOWNLOAD PDF & AKSES CADANGAN DOKUMEN
+        // =========================================================================
+        function renderPdfExportCard(modKey) {
+            const container = document.getElementById('pdfBox-' + modKey);
+            if (!container) return;
+
+            let savedStudent = {};
+            try { savedStudent = JSON.parse(localStorage.getItem('qm_ista_student_profile') || '{}'); } catch (e) {}
+
+            const defaultDosen = savedStudent.dosen !== undefined ? savedStudent.dosen : 'Purwanto, S.Kom., M.Kom.';
+            const defaultTanggal = savedStudent.tanggal || new Date().toISOString().split('T')[0];
+
+            container.innerHTML = `
+                <div class="bg-emerald-50/60 p-5 rounded-2xl border-2 border-emerald-500/40 shadow-sm space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 pb-2.5">
+                        <h4 class="font-extrabold text-sm text-navy-900 flex items-center gap-2">
+                            <span class="w-2.5 h-5 bg-emerald-600 rounded-full"></span>
+                            Identitas Praktikan & Cetak Laporan PDF (${MODULES[modKey].code})
+                        </h4>
+                        <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Siap Ekspor A4</span>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Nama Lengkap Mahasiswa <span class="text-red-500">*</span></label>
+                            <input type="text" id="nama-${modKey}" value="${savedStudent.nama || ''}" oninput="saveStudentProfile('${modKey}')" placeholder="Contoh: Ahmad Fauzi" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold focus:ring-2 focus:ring-emerald-600 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">NPM <span class="text-red-500">*</span></label>
+                            <input type="text" id="npm-${modKey}" value="${savedStudent.npm || ''}" oninput="saveStudentProfile('${modKey}')" placeholder="Contoh: 20240810042" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold focus:ring-2 focus:ring-emerald-600 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Kelas / Kelompok</label>
+                            <input type="text" id="kelas-${modKey}" value="${savedStudent.kelas || ''}" oninput="saveStudentProfile('${modKey}')" placeholder="Contoh: SI-A / Kel. 03" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold focus:ring-2 focus:ring-emerald-600 focus:outline-none">
+                        </div>
+                        <div class="sm:col-span-2">
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Dosen Pengampu Mata Kuliah <span class="text-red-500">*</span></label>
+                            <input type="text" id="dosen-${modKey}" value="${defaultDosen}" oninput="saveStudentProfile('${modKey}')" placeholder="Nama Dosen Pengampu" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-navy-900 focus:ring-2 focus:ring-emerald-600 focus:outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-slate-700 mb-1">Tanggal Praktikum</label>
+                            <input type="date" id="tanggal-${modKey}" value="${defaultTanggal}" oninput="saveStudentProfile('${modKey}')" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold focus:ring-2 focus:ring-emerald-600 focus:outline-none">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-bold text-slate-700 mb-1">Catatan Kesimpulan Praktikan (Opsional — terisi otomatis jika dikosongkan)</label>
+                        <textarea id="catatan-${modKey}" rows="2" placeholder="Tulis kesimpulan analisis Anda atau biarkan menggunakan ringkasan otomatis..." class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs leading-relaxed focus:ring-2 focus:ring-emerald-600 focus:outline-none">${autoConclusions[modKey] || ''}</textarea>
+                    </div>
+
+                    <div id="pdfAlert-${modKey}" class="hidden p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-semibold"></div>
+
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                        <button type="button" id="btnPdf-${modKey}" onclick="downloadPdfLangsung('${modKey}')" class="flex-1 py-3.5 px-5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-sm shadow-lg transition flex items-center justify-center gap-2.5 cursor-pointer">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                            <span>Download PDF</span>
+                        </button>
+                        <button type="button" onclick="openScreenDocument('${modKey}')" class="py-3.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-navy-900 border border-slate-300 font-bold text-xs transition flex items-center justify-center gap-1.5 cursor-pointer">
+                            <svg class="w-4 h-4 text-navy-800" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path></svg>
+                            Tampilkan Dokumen Layar
+                        </button>
+                    </div>
+
+                    <!-- PANEL AKSES CADANGAN DOKUMEN -->
+                    <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
+                        <p class="text-xs font-extrabold text-amber-950 flex items-center gap-1.5">
+                            <span>🛡️</span> Akses Cadangan Dokumen (Jika Browser / Iframe Menahan Unduhan Otomatis)
+                        </p>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <a id="blobLink-${modKey}" href="#" target="_blank" rel="noopener" onclick="openBlobPdfManual(event, '${modKey}')" class="px-2.5 py-2 rounded-lg bg-navy-900 hover:bg-navy-800 text-white text-[11px] font-bold text-center transition">
+                                1. Buka / Simpan PDF Manual
+                            </a>
+                            <button type="button" onclick="openScreenDocument('${modKey}')" class="px-2.5 py-2 rounded-lg bg-white hover:bg-slate-100 text-navy-900 border border-slate-300 text-[11px] font-bold transition cursor-pointer">
+                                2. Dokumen Layar (Ctrl+P)
+                            </button>
+                            <button type="button" onclick="copyTextReport('${modKey}')" class="px-2.5 py-2 rounded-lg bg-white hover:bg-slate-100 text-emerald-800 border border-emerald-300 text-[11px] font-bold transition cursor-pointer">
+                                3. Salin Laporan ke Clipboard
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        function saveStudentProfile(modKey) {
+            const nama = document.getElementById(`nama-${modKey}`)?.value || '';
+            const npm = document.getElementById(`npm-${modKey}`)?.value || '';
+            const kelas = document.getElementById(`kelas-${modKey}`)?.value || '';
+            const dosen = document.getElementById(`dosen-${modKey}`)?.value ?? 'Purwanto, S.Kom., M.Kom.';
+            const tanggal = document.getElementById(`tanggal-${modKey}`)?.value || new Date().toISOString().split('T')[0];
+
+            Object.keys(MODULES).forEach(k => {
+                if (k === modKey) return;
+                const elNama = document.getElementById(`nama-${k}`);
+                const elNpm = document.getElementById(`npm-${k}`);
+                const elKelas = document.getElementById(`kelas-${k}`);
+                const elDosen = document.getElementById(`dosen-${k}`);
+                const elTanggal = document.getElementById(`tanggal-${k}`);
+                if (elNama) elNama.value = nama;
+                if (elNpm) elNpm.value = npm;
+                if (elKelas) elKelas.value = kelas;
+                if (elDosen) elDosen.value = dosen;
+                if (elTanggal) elTanggal.value = tanggal;
+            });
+
+            try {
+                localStorage.setItem('qm_ista_student_profile', JSON.stringify({ nama, npm, kelas, dosen, tanggal }));
+            } catch (e) {}
+            saveAllDrafts();
+        }
+
+        function readStudentProfile(modKey, strict = true) {
+            const nama = (document.getElementById(`nama-${modKey}`)?.value || '').trim();
+            const npm = (document.getElementById(`npm-${modKey}`)?.value || '').trim();
+            const kelas = (document.getElementById(`kelas-${modKey}`)?.value || '').trim() || '-';
+            const dosen = (document.getElementById(`dosen-${modKey}`)?.value || '').trim() || 'Purwanto, S.Kom., M.Kom.';
+            const rawDate = document.getElementById(`tanggal-${modKey}`)?.value;
+            const tanggalFormatted = rawDate
+                ? new Date(rawDate + 'T00:00:00').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
+                : getDateStr();
+            const catatanRaw = (document.getElementById(`catatan-${modKey}`)?.value || '').trim();
+            const catatan = catatanRaw || autoConclusions[modKey] || '-';
+            const errBox = document.getElementById(`pdfAlert-${modKey}`);
+
+            if (strict && (!nama || !npm)) {
+                if (errBox) {
+                    errBox.innerText = '⚠️ Harap isi Nama Lengkap Mahasiswa dan NPM terlebih dahulu sebelum mengunduh PDF.';
+                    errBox.classList.remove('hidden');
+                }
+                return null;
+            }
+            if (errBox) errBox.classList.add('hidden');
+            return {
+                nama: nama || 'Mahasiswa Praktikan',
+                npm: npm || '00000000',
+                kelas,
+                dosen,
+                tanggalFormatted,
+                catatan
+            };
+        }
+
+        // =========================================================================
+        // PEMBANGUN KONTEN DOKUMEN RESMI A4 (DENGAN PROTEKSI MARGIN BAWAH 26MM)
+        // =========================================================================
+        function buildOfficialReportHTML(modKey, student) {
+            const meta = MODULES[modKey];
+            let sectionInputHtml = '';
+            let sectionResultHtml = '';
+            let sectionChartHtml = '';
+            let sectionUraianHtml = document.getElementById(`uraian-${modKey}`)?.innerHTML || '';
+
+            if (modKey === 'bep') {
+                const fc = parseFloat(document.getElementById('bepFC').value) || 0;
+                const vc = parseFloat(document.getElementById('bepVC').value) || 0;
+                const p = parseFloat(document.getElementById('bepP').value) || 0;
+                const target = parseFloat(document.getElementById('bepTarget').value) || 0;
+                const chartCanvas = document.getElementById('chart-bep');
+
+                sectionInputHtml = `
+                    <table style="width:100%; border-collapse:collapse; font-size:11px;">
+                        <tr><td style="padding:4px 8px; border:1px solid #cbd5e1; background:#f8fafc; width:55%;">Biaya Tetap Total / Fixed Cost (FC)</td><td style="padding:4px 8px; border:1px solid #cbd5e1; font-weight:700;">${fmtRp(fc)}</td></tr>
+                        <tr><td style="padding:4px 8px; border:1px solid #cbd5e1; background:#f8fafc;">Biaya Variabel per Unit / Variable Cost (VC)</td><td style="padding:4px 8px; border:1px solid #cbd5e1; font-weight:700;">${fmtRp(vc)} / unit</td></tr>
+                        <tr><td style="padding:4px 8px; border:1px solid #cbd5e1; background:#f8fafc;">Harga Jual per Unit / Price (P)</td><td style="padding:4px 8px; border:1px solid #cbd5e1; font-weight:700;">${fmtRp(p)} / unit</td></tr>
+                        <tr><td style="padding:4px 8px; border:1px solid #cbd5e1; background:#f8fafc;">Target Laba Operasional</td><td style="padding:4px 8px; border:1px solid #cbd5e1; font-weight:700;">${fmtRp(target)}</td></tr>
+                    </table>`;
+
+                sectionResultHtml = `
+                    <table style="width:100%; border-collapse:collapse; font-size:11px;">
+                        <thead><tr style="background:#0f172a; color:#ffffff;"><th style="padding:5px 8px; text-align:left; border:1px solid #0f172a;">Indikator Kinerja CVP</th><th style="padding:5px 8px; text-align:right; border:1px solid #0f172a;">Nilai Hasil Perhitungan</th></tr></thead>
+                        <tbody>
+                            <tr><td style="padding:4px 8px; border:1px solid #cbd5e1;">Break-Even Point (Kuantitas / Unit)</td><td style="padding:4px 8px; border:1px solid #cbd5e1; text-align:right; font-weight:800; color:#1e3a8a;">${document.getElementById('resBepUnit').innerText}</td></tr>
+                            <tr><td style="padding:4px 8px; border:1px solid #cbd5e1;">Break-Even Point (Nilai Penjualan / Rupiah)</td><td style="padding:4px 8px; border:1px solid #cbd5e1; text-align:right; font-weight:800; color:#047857;">${document.getElementById('resBepRp').innerText}</td></tr>
+                            <tr><td style="padding:4px 8px; border:1px solid #cbd5e1;">Margin Kontribusi & Rasio CM</td><td style="padding:4px 8px; border:1px solid #cbd5e1; text-align:right; font-weight:700;">${document.getElementById('resBepCM').innerText} (${document.getElementById('resBepCMR').innerText})</td></tr>
+                            <tr><td style="padding:4px 8px; border:1px solid #cbd5e1;">Volume Penjualan Target Laba</td><td style="padding:4px 8px; border:1px solid #cbd5e1; text-align:right; font-weight:700; color:#b45309;">${document.getElementById('resBepTargetUnit').innerText} (${document.getElementById('resBepTargetRp').innerText})</td></tr>
+                        </tbody>
+                    </table>`;
+
+                if (chartCanvas) {
+                    sectionChartHtml = `<div style="text-align:center;"><img src="${chartCanvas.toDataURL('image/png', 1.0)}" style="width:100%; max-height:210px; object-fit:contain; border:1px solid #cbd5e1; padding:6px; border-radius:4px;" /></div>`;
+                }
+            } else if (modKey === 'lp') {
+                const tLabel = document.getElementById('lpType').value === 'max' ? 'Maksimasi' : 'Minimasi';
+                const c1 = document.getElementById('lpC1').value, c2 = document.getElementById('lpC2').value;
+                const a11 = document.getElementById('lpA11').value || 0, a12 = document.getElementById('lpA12').value || 0, b1 = document.getElementById('lpB1').value || '-';
+                const a21 = document.getElementById('lpA21').value || 0, a22 = document.getElementById('lpA22').value || 0, b2 = document.getElementById('lpB2').value || '-';
+                const a31 = document.getElementById('lpA31').value || 0, a32 = document.getElementById('lpA32').value || 0, b3 = document.getElementById('lpB3').value || '-';
+                const chartCanvas = document.getElementById('chart-lp');
+
+                sectionInputHtml = `
+                    <div style="font-size:11px; line-height:1.55; border:1px solid #cbd5e1; padding:7px 10px; background:#f8fafc;">
+                        <div><strong>Fungsi Tujuan:</strong> ${tLabel} Z = ${c1}X₁ + ${c2}X₂</div>
+                        <div><strong>Kendala 1:</strong> ${a11}X₁ + ${a12}X₂ ≤ ${b1} &nbsp;|&nbsp; <strong>Kendala 2:</strong> ${a21}X₁ + ${a22}X₂ ≤ ${b2} &nbsp;|&nbsp; <strong>Kendala 3:</strong> ${a31}X₁ + ${a32}X₂ ≤ ${b3}</div>
+                        <div><strong>Non-Negativitas:</strong> X₁, X₂ ≥ 0</div>
+                    </div>`;
+
+                sectionResultHtml = `
+                    <table style="width:100%; border-collapse:collapse; font-size:11px; margin-bottom:6px;">
+                        <tr style="background:#ecfdf5;">
+                            <td style="padding:5px 8px; border:1px solid #6ee7b7;"><strong>Optimal X₁*:</strong> ${document.getElementById('resLpX1').innerText}</td>
+                            <td style="padding:5px 8px; border:1px solid #6ee7b7;"><strong>Optimal X₂*:</strong> ${document.getElementById('resLpX2').innerText}</td>
+                            <td style="padding:5px 8px; border:1px solid #6ee7b7; color:#047857;"><strong>Nilai Optimal Z*:</strong> ${document.getElementById('resLpZ').innerText}</td>
+                        </tr>
+                    </table>
+                    <table style="width:100%; border-collapse:collapse; font-size:10.5px;">
+                        <thead><tr style="background:#0f172a; color:#ffffff;"><th style="padding:4px 8px; border:1px solid #0f172a;">Titik</th><th style="padding:4px 8px; border:1px solid #0f172a;">Koordinat (X₁, X₂)</th><th style="padding:4px 8px; border:1px solid #0f172a;">Nilai Z</th><th style="padding:4px 8px; border:1px solid #0f172a;">Status</th></tr></thead>
+                        <tbody>${document.getElementById('lpCornerBody').innerHTML}</tbody>
+                    </table>`;
+
+                if (chartCanvas) {
+                    sectionChartHtml = `<div style="text-align:center;"><img src="${chartCanvas.toDataURL('image/png', 1.0)}" style="width:100%; max-height:200px; object-fit:contain; border:1px solid #cbd5e1; padding:6px; border-radius:4px;" /></div>`;
+                }
+            } else if (modKey === 'trans') {
+                const c = (r, col) => document.getElementById(`tc_${r}_${col}`).value;
+                const s = (r) => document.getElementById(`ts_${r}`).value;
+                const d = (col) => document.getElementById(`td_${col}`).value;
+                const chartCanvas = document.getElementById('chart-trans');
+
+                sectionInputHtml = `
+                    <table style="width:100%; border-collapse:collapse; text-align:center; font-size:10.5px;">
+                        <thead><tr style="background:#0f172a; color:#fff;"><th style="padding:4px 6px; border:1px solid #334155; text-align:left;">Sumber \ Tujuan</th><th style="padding:4px; border:1px solid #334155;">Jakarta</th><th style="padding:4px; border:1px solid #334155;">Bandung</th><th style="padding:4px; border:1px solid #334155;">Surabaya</th><th style="padding:4px; border:1px solid #334155; background:#b45309;">Supply</th></tr></thead>
+                        <tbody>
+                            <tr><td style="padding:4px 6px; border:1px solid #cbd5e1; text-align:left; font-weight:700;">Pabrik Cikarang</td><td style="padding:4px; border:1px solid #cbd5e1;">${c(0,0)}</td><td style="padding:4px; border:1px solid #cbd5e1;">${c(0,1)}</td><td style="padding:4px; border:1px solid #cbd5e1;">${c(0,2)}</td><td style="padding:4px; border:1px solid #cbd5e1; font-weight:700; background:#fffbeb;">${s(0)}</td></tr>
+                            <tr><td style="padding:4px 6px; border:1px solid #cbd5e1; text-align:left; font-weight:700;">Pabrik Karawang</td><td style="padding:4px; border:1px solid #cbd5e1;">${c(1,0)}</td><td style="padding:4px; border:1px solid #cbd5e1;">${c(1,1)}</td><td style="padding:4px; border:1px solid #cbd5e1;">${c(1,2)}</td><td style="padding:4px; border:1px solid #cbd5e1; font-weight:700; background:#fffbeb;">${s(1)}</td></tr>
+                            <tr><td style="padding:4px 6px; border:1px solid #cbd5e1; text-align:left; font-weight:700;">Pabrik Tangerang</td><td style="padding:4px; border:1px solid #cbd5e1;">${c(2,0)}</td><td style="padding:4px; border:1px solid #cbd5e1;">${c(2,1)}</td><td style="padding:4px; border:1px solid #cbd5e1;">${c(2,2)}</td><td style="padding:4px; border:1px solid #cbd5e1; font-weight:700; background:#fffbeb;">${s(2)}</td></tr>
+                            <tr style="background:#eff6ff; font-weight:700;"><td style="padding:4px 6px; border:1px solid #cbd5e1; text-align:left;">Demand</td><td style="padding:4px; border:1px solid #cbd5e1;">${d(0)}</td><td style="padding:4px; border:1px solid #cbd5e1;">${d(1)}</td><td style="padding:4px; border:1px solid #cbd5e1;">${d(2)}</td><td style="padding:4px; border:1px solid #cbd5e1;">${document.getElementById('transSumBadge').innerText}</td></tr>
+                        </tbody>
+                    </table>`;
+
+                sectionResultHtml = `
+                    <div style="display:flex; gap:10px; font-size:10.5px;">
+                        <div style="flex:1; border:1px solid #cbd5e1; padding:7px; border-radius:4px;">
+                            <div style="font-weight:700; margin-bottom:4px;">Northwest Corner (NWC): <span style="color:#b45309;">${document.getElementById('nwcCostLabel').innerText}</span></div>
+                            ${document.getElementById('nwcTableWrap').innerHTML}
+                        </div>
+                        <div style="flex:1; border:1px solid #10b981; padding:7px; border-radius:4px; background:#f0fdf4;">
+                            <div style="font-weight:700; margin-bottom:4px;">Vogel's Approximation (VAM): <span style="color:#047857;">${document.getElementById('vamCostLabel').innerText}</span></div>
+                            ${document.getElementById('vamTableWrap').innerHTML}
+                        </div>
+                    </div>`;
+
+                if (chartCanvas) {
+                    sectionChartHtml = `<div style="text-align:center;"><img src="${chartCanvas.toDataURL('image/png', 1.0)}" style="width:100%; max-height:175px; object-fit:contain; border:1px solid #cbd5e1; padding:5px; border-radius:4px;" /></div>`;
+                }
+            } else if (modKey === 'pert') {
+                const chartCanvas = document.getElementById('chart-pert');
+                let inputRowsHtml = '';
+                pertList.forEach(a => {
+                    inputRowsHtml += `<tr><td style="padding:3px 6px; border:1px solid #cbd5e1; font-weight:700;">${a.id}</td><td style="padding:3px 6px; border:1px solid #cbd5e1;">${a.desc}</td><td style="padding:3px 6px; border:1px solid #cbd5e1; text-align:center;">${a.pred}</td><td style="padding:3px 6px; border:1px solid #cbd5e1; text-align:center;">${a.a} / ${a.m} / ${a.b}</td></tr>`;
+                });
+                sectionInputHtml = `
+                    <table style="width:100%; border-collapse:collapse; font-size:10.5px;">
+                        <thead><tr style="background:#f1f5f9;"><th style="padding:4px 6px; border:1px solid #cbd5e1;">Kode</th><th style="padding:4px 6px; border:1px solid #cbd5e1; text-align:left;">Aktivitas</th><th style="padding:4px 6px; border:1px solid #cbd5e1;">Pred</th><th style="padding:4px 6px; border:1px solid #cbd5e1;">Durasi (a / m / b)</th></tr></thead>
+                        <tbody>${inputRowsHtml}</tbody>
+                    </table>`;
+
+                sectionResultHtml = `
+                    <table style="width:100%; border-collapse:collapse; font-size:10.5px; margin-bottom:6px;">
+                        <tr style="background:#f8fafc;">
+                            <td style="padding:4px 8px; border:1px solid #cbd5e1;"><strong>Durasi Proyek:</strong> ${document.getElementById('resPertDur').innerText}</td>
+                            <td style="padding:4px 8px; border:1px solid #fca5a5; background:#fef2f2; color:#b91c1c;"><strong>Jalur Kritis:</strong> ${document.getElementById('resPertPath').innerText}</td>
+                            <td style="padding:4px 8px; border:1px solid #cbd5e1;"><strong>Standar Deviasi (σ):</strong> ${document.getElementById('resPertStd').innerText}</td>
+                        </tr>
+                    </table>
+                    <table style="width:100%; border-collapse:collapse; font-size:10px;">
+                        <thead><tr style="background:#0f172a; color:#fff;"><th style="padding:4px; border:1px solid #0f172a;">Kode</th><th style="padding:4px; border:1px solid #0f172a; text-align:left;">Aktivitas</th><th style="padding:4px; border:1px solid #0f172a;">Pred</th><th style="padding:4px; border:1px solid #0f172a;">te</th><th style="padding:4px; border:1px solid #0f172a;">ES/EF</th><th style="padding:4px; border:1px solid #0f172a;">LS/LF</th><th style="padding:4px; border:1px solid #0f172a;">Slack</th><th style="padding:4px; border:1px solid #0f172a;">Status</th></tr></thead>
+                        <tbody>${document.getElementById('pertResultRows').innerHTML}</tbody>
+                    </table>`;
+
+                if (chartCanvas) {
+                    sectionChartHtml = `<div style="text-align:center;"><img src="${chartCanvas.toDataURL('image/png', 1.0)}" style="width:100%; max-height:175px; object-fit:contain; border:1px solid #cbd5e1; padding:5px; border-radius:4px;" /></div>`;
+                }
+            } else if (modKey === 'eoq') {
+                const D = parseFloat(document.getElementById('eoqD').value) || 0;
+                const S = parseFloat(document.getElementById('eoqS').value) || 0;
+                const H = parseFloat(document.getElementById('eoqH').value) || 0;
+                const L = parseFloat(document.getElementById('eoqL').value) || 0;
+                const days = parseFloat(document.getElementById('eoqDays').value) || 300;
+                const chartCanvas = document.getElementById('chart-eoq');
+
+                sectionInputHtml = `
+                    <table style="width:100%; border-collapse:collapse; font-size:11px;">
+                        <tr><td style="padding:4px 8px; border:1px solid #cbd5e1; background:#f8fafc; width:55%;">Permintaan Tahunan / Demand (D)</td><td style="padding:4px 8px; border:1px solid #cbd5e1; font-weight:700;">${D.toLocaleString('id-ID')} Unit</td></tr>
+                        <tr><td style="padding:4px 8px; border:1px solid #cbd5e1; background:#f8fafc;">Biaya Pemesanan / Ordering Cost (S)</td><td style="padding:4px 8px; border:1px solid #cbd5e1; font-weight:700;">${fmtRp(S)} / pesan</td></tr>
+                        <tr><td style="padding:4px 8px; border:1px solid #cbd5e1; background:#f8fafc;">Biaya Penyimpanan / Holding Cost (H)</td><td style="padding:4px 8px; border:1px solid #cbd5e1; font-weight:700;">${fmtRp(H)} / unit / tahun</td></tr>
+                        <tr><td style="padding:4px 8px; border:1px solid #cbd5e1; background:#f8fafc;">Lead Time (L) & Hari Kerja Tahunan</td><td style="padding:4px 8px; border:1px solid #cbd5e1; font-weight:700;">${L} Hari / ${days} Hari</td></tr>
+                    </table>`;
+
+                sectionResultHtml = `
+                    <table style="width:100%; border-collapse:collapse; font-size:11px;">
+                        <thead><tr style="background:#0f172a; color:#ffffff;"><th style="padding:5px 8px; text-align:left; border:1px solid #0f172a;">Kebijakan Persediaan</th><th style="padding:5px 8px; text-align:right; border:1px solid #0f172a;">Nilai Optimal</th></tr></thead>
+                        <tbody>
+                            <tr><td style="padding:4px 8px; border:1px solid #cbd5e1;">Economic Order Quantity (EOQ / Q*)</td><td style="padding:4px 8px; border:1px solid #cbd5e1; text-align:right; font-weight:800; color:#1e3a8a;">${document.getElementById('resEoqQ').innerText}</td></tr>
+                            <tr><td style="padding:4px 8px; border:1px solid #cbd5e1;">Reorder Point (ROP)</td><td style="padding:4px 8px; border:1px solid #cbd5e1; text-align:right; font-weight:800; color:#b45309;">${document.getElementById('resEoqRop').innerText}</td></tr>
+                            <tr><td style="padding:4px 8px; border:1px solid #cbd5e1;">Frekuensi Pemesanan & Siklus</td><td style="padding:4px 8px; border:1px solid #cbd5e1; text-align:right; font-weight:700;">${document.getElementById('resEoqFreq').innerText} (${document.getElementById('resEoqCycle').innerText})</td></tr>
+                            <tr><td style="padding:4px 8px; border:1px solid #cbd5e1;">Total Biaya Persediaan Tahunan (TIC)</td><td style="padding:4px 8px; border:1px solid #cbd5e1; text-align:right; font-weight:800; color:#047857;">${document.getElementById('resEoqTic').innerText}</td></tr>
+                        </tbody>
+                    </table>`;
+
+                if (chartCanvas) {
+                    sectionChartHtml = `<div style="text-align:center;"><img src="${chartCanvas.toDataURL('image/png', 1.0)}" style="width:100%; max-height:200px; object-fit:contain; border:1px solid #cbd5e1; padding:6px; border-radius:4px;" /></div>`;
+                }
+            } else if (modKey === 'queue') {
+                const lam = document.getElementById('qLambda').value, mu = document.getElementById('qMu').value;
+                const c1 = document.getElementById('chart-queue-1');
+                const c2 = document.getElementById('chart-queue-2');
+
+                sectionInputHtml = `
+                    <div style="font-size:11px; border:1px solid #cbd5e1; padding:7px 10px; background:#f8fafc;">
+                        <strong>Antrean M/M/1:</strong> Tingkat Kedatangan (λ) = ${lam} pelanggan/jam, Tingkat Pelayanan (μ) = ${mu} pelanggan/jam.<br>
+                        <strong>Decision Analysis:</strong> Probabilitas Kondisi Pasar P₁ = ${document.getElementById('dp_0').value}, P₂ = ${document.getElementById('dp_1').value}, P₃ = ${document.getElementById('dp_2').value}.
+                    </div>`;
+
+                sectionResultHtml = `
+                    <table style="width:100%; border-collapse:collapse; text-align:center; font-size:10.5px; margin-bottom:6px;">
+                        <thead><tr style="background:#0f172a; color:#fff;"><th style="padding:4px; border:1px solid #0f172a;">Utilisasi (ρ)</th><th style="padding:4px; border:1px solid #0f172a;">Kosong (P₀)</th><th style="padding:4px; border:1px solid #0f172a;">Antrean (Lq)</th><th style="padding:4px; border:1px solid #0f172a;">Sistem (Ls)</th><th style="padding:4px; border:1px solid #0f172a;">Tunggu (Wq)</th><th style="padding:4px; border:1px solid #0f172a;">Total (Ws)</th></tr></thead>
+                        <tbody><tr><td style="padding:4px; border:1px solid #cbd5e1; font-weight:700;">${document.getElementById('resQRho').innerText}</td><td style="padding:4px; border:1px solid #cbd5e1;">${document.getElementById('resQP0').innerText}</td><td style="padding:4px; border:1px solid #cbd5e1; font-weight:700;">${document.getElementById('resQLq').innerText}</td><td style="padding:4px; border:1px solid #cbd5e1;">${document.getElementById('resQLs').innerText}</td><td style="padding:4px; border:1px solid #cbd5e1; font-weight:700; color:#047857;">${document.getElementById('resQWq').innerText}</td><td style="padding:4px; border:1px solid #cbd5e1;">${document.getElementById('resQWs').innerText}</td></tr></tbody>
+                    </table>
+                    <table style="width:100%; border-collapse:collapse; font-size:10.5px;">
+                        <thead><tr style="background:#f1f5f9;"><th style="padding:4px 6px; border:1px solid #cbd5e1; text-align:left;">Alternatif</th><th style="padding:4px; border:1px solid #cbd5e1;">Maximax</th><th style="padding:4px; border:1px solid #cbd5e1;">Maximin</th><th style="padding:4px; border:1px solid #cbd5e1;">Max Regret</th><th style="padding:4px; border:1px solid #cbd5e1; background:#d1fae5;">EMV (Rp Juta)</th></tr></thead>
+                        <tbody>${document.getElementById('decisionResultRows').innerHTML}</tbody>
+                    </table>`;
+
+                if (c1 && c2) {
+                    sectionChartHtml = `
+                        <div style="display:flex; gap:10px;">
+                            <div style="flex:1; text-align:center;"><img src="${c1.toDataURL('image/png', 1.0)}" style="width:100%; max-height:165px; object-fit:contain; border:1px solid #cbd5e1; padding:4px;" /></div>
+                            <div style="flex:1; text-align:center;"><img src="${c2.toDataURL('image/png', 1.0)}" style="width:100%; max-height:165px; object-fit:contain; border:1px solid #cbd5e1; padding:4px;" /></div>
+                        </div>`;
+                }
+            }
+
+            return `
+                <div style="font-family: 'Inter', Arial, sans-serif; color: #0f172a; background: #ffffff; padding-bottom: 16px;">
+                    <!-- KOP SURAT RESMI FTIKV ISTA -->
+                    <div class="report-section" style="border-bottom: 3px double #0f172a; padding-bottom: 8px; margin-bottom: 12px; text-align: center;">
+                        <div style="font-size: 11.5px; font-weight: 800; letter-spacing: 0.5px; color: #1e3a8a;">INSTITUT SAINS DAN TEKNOLOGI AL-KAMAL (ISTA)</div>
+                        <div style="font-size: 13.5px; font-weight: 800; color: #0f172a; margin-top: 2px;">FAKULTAS TEKNOLOGI INFORMASI DAN KOMUNIKASI VISUAL (FTIKV)</div>
+                        <div style="font-size: 10.5px; font-weight: 600; color: #334155; margin-top: 2px;">Program Studi Sistem Informasi • Laboratorium Quantitative Methods</div>
+                        <div style="font-size: 10px; color: #64748b;">Mata Kuliah: Manajemen Sains | Lembar Laporan Hasil Praktikum (${meta.code})</div>
+                    </div>
+
+                    <!-- TABEL IDENTITAS PRAKTIKAN -->
+                    <div class="report-section" style="margin-bottom: 12px;">
+                        <table style="width: 100%; border-collapse: collapse; font-size: 11px; background: #f8fafc;">
+                            <tr>
+                                <td style="padding: 4px 8px; border: 1px solid #cbd5e1; width: 18%;"><strong>Nama Mahasiswa</strong></td>
+                                <td style="padding: 4px 8px; border: 1px solid #cbd5e1; width: 32%; font-weight: 700;">${student.nama}</td>
+                                <td style="padding: 4px 8px; border: 1px solid #cbd5e1; width: 18%;"><strong>Modul Praktikum</strong></td>
+                                <td style="padding: 4px 8px; border: 1px solid #cbd5e1; width: 32%; font-weight: 700; color: #1e3a8a;">${meta.name}</td>
+                            </tr>
+                            <tr>
+                                <td style="padding: 4px 8px; border: 1px solid #cbd5e1;"><strong>NPM</strong></td>
+                                <td style="padding: 4px 8px; border: 1px solid #cbd5e1; font-weight: 700;">${student.npm}</td>
+                                <td style="padding: 4px 8px; border: 1px solid #cbd5e1;"><strong>Dosen Pengampu</strong></td>
+                                <td style="padding: 4px 8px; border: 1px solid #cbd5e1; font-weight: 700; color: #0f172a;">${student.dosen}</td>
+                            </tr>
+                            <tr>
+                                <td style="padding: 4px 8px; border: 1px solid #cbd5e1;"><strong>Kelas / Kelompok</strong></td>
+                                <td style="padding: 4px 8px; border: 1px solid #cbd5e1;">${student.kelas}</td>
+                                <td style="padding: 4px 8px; border: 1px solid #cbd5e1;"><strong>Tanggal / Cetak</strong></td>
+                                <td style="padding: 4px 8px; border: 1px solid #cbd5e1;">${student.tanggalFormatted}</td>
+                            </tr>
+                        </table>
+                    </div>
+
+                    <!-- BAGIAN I: PARAMETER INPUT -->
+                    <div class="report-section" style="margin-bottom: 10px;">
+                        <div style="font-size: 11.5px; font-weight: 800; background: #eff6ff; color: #1e3a8a; padding: 4px 10px; border-left: 4px solid #1e3a8a; margin-bottom: 5px;">
+                            I. PARAMETER INPUT DATA PRAKTIKUM
+                        </div>
+                        ${sectionInputHtml}
+                    </div>
+
+                    <!-- BAGIAN II: HASIL PERHITUNGAN KUANTITATIF -->
+                    <div class="report-section" style="margin-bottom: 10px;">
+                        <div style="font-size: 11.5px; font-weight: 800; background: #ecfdf5; color: #065f46; padding: 4px 10px; border-left: 4px solid #059669; margin-bottom: 5px;">
+                            II. HASIL PERHITUNGAN KUANTITATIF
+                        </div>
+                        ${sectionResultHtml}
+                    </div>
+
+                    <!-- BAGIAN III: GRAFIK ANALISIS KUANTITATIF -->
+                    <div class="report-section report-chart-box" style="margin-bottom: 10px;">
+                        <div style="font-size: 11.5px; font-weight: 800; background: #f1f5f9; color: #0f172a; padding: 4px 10px; border-left: 4px solid #475569; margin-bottom: 5px;">
+                            III. VISUALISASI GRAFIK ANALISIS
+                        </div>
+                        ${sectionChartHtml}
+                    </div>
+
+                    <!-- BAGIAN IV: URAIAN PENJELASAN & INTERPRETASI MANAJERIAL -->
+                    <div class="report-section" style="margin-bottom: 10px;">
+                        <div style="font-size: 11.5px; font-weight: 800; background: #f1f5f9; color: #0f172a; padding: 4px 10px; border-left: 4px solid #0284c7; margin-bottom: 5px;">
+                            IV. URAIAN PENJELASAN & INTERPRETASI MANAJERIAL
+                        </div>
+                        <div style="font-size: 10.5px; line-height: 1.5; color: #1e293b; border: 1px solid #cbd5e1; padding: 7px 10px; border-radius: 4px;">
+                            ${sectionUraianHtml}
+                        </div>
+                    </div>
+
+                    <!-- BAGIAN V: KESIMPULAN & PENGESAHAN (TERPROTEKSI DARI PEMOTONGAN HALAMAN) -->
+                    <div class="report-signature-box" style="margin-top: 8px;">
+                        <div style="border: 1px solid #cbd5e1; background: #fffbeb; padding: 7px 10px; border-radius: 4px; font-size: 10.5px;">
+                            <strong>V. KESIMPULAN PRAKTIKAN:</strong>
+                            <p style="margin: 3px 0 0 0; line-height: 1.45; color: #1e293b;">${student.catatan}</p>
+                        </div>
+
+                        <div style="margin-top: 14px; display: flex; justify-content: space-between; align-items: flex-start; font-size: 10.5px; padding: 0 12px;">
+                            <div style="text-align: center; width: 235px;">
+                                <div>Mengetahui,</div>
+                                <div style="font-weight: 700; margin-top: 2px;">Dosen Pengampu Mata Kuliah</div>
+                                <div style="height: 40px;"></div>
+                                <div style="font-weight: 800; text-decoration: underline;">${student.dosen}</div>
+                                <div style="font-size: 9.5px; color: #475569;">Prodi Sistem Informasi FTIKV ISTA</div>
+                            </div>
+                            <div style="text-align: center; width: 235px;">
+                                <div>Jakarta, ${student.tanggalFormatted}</div>
+                                <div style="font-weight: 700; margin-top: 2px;">Praktikan / Mahasiswa,</div>
+                                <div style="height: 40px;"></div>
+                                <div style="font-weight: 800; text-decoration: underline;">${student.nama}</div>
+                                <div style="font-size: 9.5px; color: #475569;">NPM: ${student.npm}</div>
+                            </div>
+                        </div>
+
+                        <div class="report-footer-box" style="margin-top: 12px; padding-top: 6px; border-top: 1px solid #e2e8f0; text-align: center; font-size: 9.5px; color: #64748b;">
+                            © 2026 Purwanto. All Rights Reserved. | Version 1.0
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // =========================================================================
+        // DOWNLOAD PDF LANGSUNG (MARGIN BAWAH 26MM + PAGEBREAK AVOID-ALL)
+        // =========================================================================
+        async function downloadPdfLangsung(modKey) {
+            const student = readStudentProfile(modKey, true);
+            if (!student) return;
+
+            const btn = document.getElementById(`btnPdf-${modKey}`);
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span>⏳ Menyusun File PDF...</span>';
+
+            const wrapper = document.getElementById('pdf-render-wrapper');
+            const contentBox = document.getElementById('pdf-content-box');
+            contentBox.innerHTML = buildOfficialReportHTML(modKey, student);
+
+            wrapper.style.display = 'block';
+            wrapper.scrollTop = 0;
+
+            await new Promise(resolve => setTimeout(resolve, 400));
+
+            const cleanNpm = student.npm.replace(/[^a-zA-Z0-9_-]/g, '_');
+            const cleanNama = student.nama.replace(/[^a-zA-Z0-9_-]/g, '_');
+            const fileName = `Laporan_QM_${MODULES[modKey].short}_${cleanNpm}_${cleanNama}.pdf`;
+            lastPdfFilename = fileName;
+
+            // Margin: [Atas 14mm, Kanan 14mm, Bawah 26mm (naik aman agar tidak terpotong), Kiri 14mm]
+            const opt = {
+                margin: [14, 14, 26, 14],
+                filename: fileName,
+                image: { type: 'jpeg', quality: 0.98 },
+                html2canvas: { scale: 2, useCORS: true, scrollY: 0, backgroundColor: '#ffffff' },
+                jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+                pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
+            };
+
+            try {
+                if (typeof html2pdf === 'undefined') throw new Error('Library html2pdf tidak termuat.');
+
+                const worker = html2pdf().set(opt).from(contentBox);
+                const pdfBlob = await worker.outputPdf('blob');
+                if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
+                lastBlobUrl = URL.createObjectURL(pdfBlob);
+
+                const blobAnchor = document.getElementById(`blobLink-${modKey}`);
+                if (blobAnchor) {
+                    blobAnchor.href = lastBlobUrl;
+                    blobAnchor.download = fileName;
+                }
+
+                await worker.save();
+                showToast(`✅ Berhasil! File "${fileName}" telah diunduh dengan margin bawah aman.`);
+            } catch (err) {
+                showToast('⚠️ Unduhan otomatis tertahan browser. Gunakan "1. Buka / Simpan PDF Manual" atau "2. Dokumen Layar (Ctrl+P)".');
+                openScreenDocument(modKey);
+            } finally {
+                wrapper.style.display = 'none';
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+        }
+
+        // =========================================================================
+        // 3 JALUR AKSES CADANGAN DOKUMEN HASIL
+        // =========================================================================
+        async function openBlobPdfManual(event, modKey) {
+            event.preventDefault();
+            const student = readStudentProfile(modKey, false);
+            const wrapper = document.getElementById('pdf-render-wrapper');
+            const contentBox = document.getElementById('pdf-content-box');
+            contentBox.innerHTML = buildOfficialReportHTML(modKey, student);
+            wrapper.style.display = 'block';
+            await new Promise(r => setTimeout(r, 350));
+
+            try {
+                if (typeof html2pdf !== 'undefined') {
+                    const pdfBlob = await html2pdf().set({
+                        margin: [14, 14, 26, 14],
+                        image: { type: 'jpeg', quality: 0.98 },
+                        html2canvas: { scale: 2, useCORS: true, scrollY: 0, backgroundColor: '#ffffff' },
+                        jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+                        pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
+                    }).from(contentBox).outputPdf('blob');
+
+                    if (lastBlobUrl) URL.revokeObjectURL(lastBlobUrl);
+                    lastBlobUrl = URL.createObjectURL(pdfBlob);
+                    window.open(lastBlobUrl, '_blank', 'noopener');
+                    showToast('📄 Dokumen PDF dibuka di tab baru.');
+                } else {
+                    openScreenDocument(modKey);
+                }
+            } catch (e) {
+                openScreenDocument(modKey);
+            } finally {
+                wrapper.style.display = 'none';
+            }
+        }
+
+        function openScreenDocument(modKey) {
+            const student = readStudentProfile(modKey, false);
+            document.getElementById('screenDocPaper').innerHTML = buildOfficialReportHTML(modKey, student);
+            document.getElementById('screenDocModal').classList.remove('hidden');
+        }
+
+        function closeScreenDocModal() {
+            document.getElementById('screenDocModal').classList.add('hidden');
+        }
+
+        function copyTextReport(modKey) {
+            const student = readStudentProfile(modKey, false);
+            const headerTxt = [
+                '====================================================================',
+                'INSTITUT SAINS DAN TEKNOLOGI AL-KAMAL (ISTA) - FTIKV',
+                'PRODI SISTEM INFORMASI | LABORATORIUM QUANTITATIVE METHODS',
+                `MODUL : ${MODULES[modKey].name}`,
+                `NAMA  : ${student.nama} | NPM: ${student.npm} | KELAS: ${student.kelas}`,
+                `DOSEN : ${student.dosen}`,
+                `WAKTU : ${student.tanggalFormatted}`,
+                '====================================================================',
+                plainTextReports[modKey] || '',
+                `KESIMPULAN: ${student.catatan}`,
+                '© 2026 Purwanto. All Rights Reserved. | Version 1.0',
+                '===================================================================='
+            ].join('\n');
+
+            const ta = document.createElement('textarea');
+            ta.value = headerTxt;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            showToast('📋 Seluruh hasil & uraian penjelasan disalin ke Clipboard!');
+        }
+
+        // =========================================================================
+        // MODUL 1: BREAK-EVEN POINT (BEP)
+        // =========================================================================
+        function loadSampleBEP() {
+            document.getElementById('bepFC').value = 45000000;
+            document.getElementById('bepVC').value = 125000;
+            document.getElementById('bepP').value = 275000;
+            document.getElementById('bepTarget').value = 30000000;
+            document.getElementById('bepError').classList.add('hidden');
+            saveAllDrafts();
+            showToast('📋 Contoh kasus BEP berhasil dimuat. Klik "Hitung & Analisis Hasil".');
+        }
+
+        function resetFormBEP() {
+            ['bepFC', 'bepVC', 'bepP', 'bepTarget'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+            document.getElementById('bepError').classList.add('hidden');
+            document.getElementById('bepResultContainer').classList.add('hidden');
+            document.getElementById('bepEmptyState').classList.remove('hidden');
+            saveAllDrafts();
+        }
+
+        function calculateBEP() {
+            const fc = parseFloat(document.getElementById('bepFC').value);
+            const vc = parseFloat(document.getElementById('bepVC').value);
+            const p = parseFloat(document.getElementById('bepP').value);
+            const target = parseFloat(document.getElementById('bepTarget').value) || 0;
+            const errBox = document.getElementById('bepError');
+
+            if (isNaN(fc) || isNaN(vc) || isNaN(p) || fc <= 0 || vc < 0 || p <= 0) {
+                errBox.innerText = '⚠️ Harap isi Biaya Tetap (FC > 0), Biaya Variabel (VC ≥ 0), dan Harga Jual (P > 0) dengan angka yang valid.';
+                errBox.classList.remove('hidden');
+                return;
+            }
+            if (p <= vc) {
+                errBox.innerText = '⚠️ Harga Jual per Unit (P) harus lebih besar daripada Biaya Variabel per Unit (VC) agar Margin Kontribusi bernilai positif.';
+                errBox.classList.remove('hidden');
+                return;
+            }
+            errBox.classList.add('hidden');
+
+            const cm = p - vc;
+            const cmr = cm / p;
+            const bepUnit = fc / cm;
+            const bepRp = fc / cmr;
+            const targetUnit = (fc + target) / cm;
+            const targetRp = targetUnit * p;
+
+            document.getElementById('resBepUnit').innerText = `${fmtNum(bepUnit, 1)} Unit`;
+            document.getElementById('resBepRp').innerText = fmtRp(bepRp);
+            document.getElementById('resBepCM').innerText = fmtRp(cm);
+            document.getElementById('resBepCMR').innerText = `Rasio CM: ${fmtNum(cmr * 100, 1)}%`;
+            document.getElementById('resBepTargetUnit').innerText = `${fmtNum(targetUnit, 1)} Unit`;
+            document.getElementById('resBepTargetRp').innerText = `Omzet: ${fmtRp(targetRp)}`;
+
+            const uraianHtml = `
+                <p><strong>1. Perhitungan Margin Kontribusi:</strong> Setiap penjualan 1 unit produk menghasilkan Margin Kontribusi sebesar <span class="font-mono font-bold">CM = ${fmtRp(p)} - ${fmtRp(vc)} = ${fmtRp(cm)}</span> (Rasio CM = <strong>${fmtNum(cmr * 100, 1)}%</strong>).</p>
+                <p><strong>2. Titik Impas (Break-Even Point):</strong> Untuk menutup seluruh Biaya Tetap sebesar <strong>${fmtRp(fc)}</strong> tanpa rugi maupun laba, perusahaan wajib menjual minimal <span class="font-mono font-bold">BEP = ${fmtRp(fc)} / ${fmtRp(cm)} = ${fmtNum(bepUnit, 2)} unit</span> (dibulatkan <strong>${Math.ceil(bepUnit)} unit</strong>) atau mencapai pendapatan <strong>${fmtRp(bepRp)}</strong>.</p>
+                <p><strong>3. Pencapaian Target Laba:</strong> Untuk meraih laba operasional sebesar <strong>${fmtRp(target)}</strong>, volume penjualan harus mencapai <span class="font-mono font-bold">Q = (${fmtRp(fc)} + ${fmtRp(target)}) / ${fmtRp(cm)} = ${fmtNum(targetUnit, 2)} unit</span> dengan nilai omzet <strong>${fmtRp(targetRp)}</strong>.</p>
+            `;
+            document.getElementById('uraian-bep').innerHTML = uraianHtml;
+
+            autoConclusions.bep = `Titik impas (BEP) tercapai pada penjualan ${fmtNum(bepUnit, 1)} unit (${fmtRp(bepRp)}) dengan Margin Kontribusi ${fmtRp(cm)}/unit (${fmtNum(cmr * 100, 1)}%). Untuk mencapai target laba ${fmtRp(target)}, dibutuhkan penjualan sebanyak ${fmtNum(targetUnit, 1)} unit.`;
+            plainTextReports.bep = `PARAMETER BEP: FC=${fmtRp(fc)}, VC=${fmtRp(vc)}, P=${fmtRp(p)}, Target Laba=${fmtRp(target)}\nHASIL: BEP Unit=${fmtNum(bepUnit, 2)} unit | BEP Rupiah=${fmtRp(bepRp)} | CM=${fmtRp(cm)} (${fmtNum(cmr * 100, 1)}%) | Target Volume=${fmtNum(targetUnit, 2)} unit (${fmtRp(targetRp)})`;
+
+            const maxQ = Math.max(Math.ceil(targetUnit * 1.3), Math.ceil(bepUnit * 2), 20);
+            const steps = 10;
+            const labels = [], trData = [], tcData = [], fcData = [];
+            for (let i = 0; i <= steps; i++) {
+                const q = Math.round((maxQ / steps) * i);
+                labels.push(q + ' u');
+                trData.push(q * p);
+                tcData.push(fc + (q * vc));
+                fcData.push(fc);
+            }
+
+            if (charts.bep) charts.bep.destroy();
+            charts.bep = new Chart(document.getElementById('chart-bep').getContext('2d'), {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [
+                        { label: 'Total Pendapatan (TR)', data: trData, borderColor: '#059669', backgroundColor: 'rgba(5, 150, 105, 0.1)', borderWidth: 2.5, tension: 0.1 },
+                        { label: 'Total Biaya (TC)', data: tcData, borderColor: '#dc2626', backgroundColor: 'rgba(220, 38, 38, 0.08)', borderWidth: 2.5, tension: 0.1 },
+                        { label: 'Biaya Tetap (FC)', data: fcData, borderColor: '#64748b', borderDash: [6, 4], borderWidth: 2, pointRadius: 0 }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { position: 'bottom' } } }
+            });
+
+            renderPdfExportCard('bep');
+            document.getElementById('bepEmptyState').classList.add('hidden');
+            document.getElementById('bepResultContainer').classList.remove('hidden');
+            saveAllDrafts();
+        }
+
+        // =========================================================================
+        // MODUL 2: LINEAR PROGRAMMING (METODE GRAFIK 2 VARIABEL)
+        // =========================================================================
+        function loadSampleLP() {
+            document.getElementById('lpType').value = 'max';
+            document.getElementById('lpC1').value = 40;
+            document.getElementById('lpC2').value = 30;
+            document.getElementById('lpA11').value = 2;
+            document.getElementById('lpA12').value = 1;
+            document.getElementById('lpB1').value = 100;
+            document.getElementById('lpA21').value = 1;
+            document.getElementById('lpA22').value = 2;
+            document.getElementById('lpB2').value = 80;
+            document.getElementById('lpA31').value = '';
+            document.getElementById('lpA32').value = '';
+            document.getElementById('lpB3').value = '';
+            document.getElementById('lpError').classList.add('hidden');
+            saveAllDrafts();
+            showToast('📋 Contoh kasus Linear Programming berhasil dimuat. Klik "Hitung & Analisis Hasil".');
+        }
+
+        function resetFormLP() {
+            ['lpC1', 'lpC2', 'lpA11', 'lpA12', 'lpB1', 'lpA21', 'lpA22', 'lpB2', 'lpA31', 'lpA32', 'lpB3'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+            document.getElementById('lpError').classList.add('hidden');
+            document.getElementById('lpResultContainer').classList.add('hidden');
+            document.getElementById('lpEmptyState').classList.remove('hidden');
+            saveAllDrafts();
+        }
+
+        function calculateLP() {
+            const type = document.getElementById('lpType').value;
+            const c1 = parseFloat(document.getElementById('lpC1').value);
+            const c2 = parseFloat(document.getElementById('lpC2').value);
+            const errBox = document.getElementById('lpError');
+
+            if (isNaN(c1) || isNaN(c2)) {
+                errBox.innerText = '⚠️ Harap isi koefisien C₁ dan C₂ pada Fungsi Tujuan (Z) terlebih dahulu.';
+                errBox.classList.remove('hidden');
+                return;
+            }
+
+            const constraints = [];
+            for (let i = 1; i <= 3; i++) {
+                const a1 = parseFloat(document.getElementById(`lpA${i}1`).value);
+                const a2 = parseFloat(document.getElementById(`lpA${i}2`).value);
+                const b = parseFloat(document.getElementById(`lpB${i}`).value);
+                if (!isNaN(a1) && !isNaN(a2) && !isNaN(b) && (a1 !== 0 || a2 !== 0)) {
+                    constraints.push({ name: `Kendala ${i}`, a1, a2, b });
+                }
+            }
+
+            if (constraints.length === 0) {
+                errBox.innerText = '⚠️ Masukkan minimal satu fungsi kendala lengkap (aᵢ₁, aᵢ₂, dan bᵢ).';
+                errBox.classList.remove('hidden');
+                return;
+            }
+            errBox.classList.add('hidden');
+
+            const candidates = [{ x: 0, y: 0 }];
+            constraints.forEach(c => {
+                if (c.a1 > 0 && c.b >= 0) candidates.push({ x: c.b / c.a1, y: 0 });
+                if (c.a2 > 0 && c.b >= 0) candidates.push({ x: 0, y: c.b / c.a2 });
+            });
+
+            for (let i = 0; i < constraints.length; i++) {
+                for (let j = i + 1; j < constraints.length; j++) {
+                    const cA = constraints[i], cB = constraints[j];
+                    const det = cA.a1 * cB.a2 - cB.a1 * cA.a2;
+                    if (Math.abs(det) > 1e-9) {
+                        const x = (cA.b * cB.a2 - cB.b * cA.a2) / det;
+                        const y = (cA.a1 * cB.b - cB.a1 * cA.b) / det;
+                        candidates.push({ x, y });
+                    }
+                }
+            }
+
+            const feasible = [];
+            candidates.forEach(pt => {
+                if (pt.x < -1e-7 || pt.y < -1e-7) return;
+                const x = Math.max(0, pt.x), y = Math.max(0, pt.y);
+                const ok = constraints.every(c => (c.a1 * x + c.a2 * y) <= c.b + 1e-6);
+                if (ok && !feasible.some(f => Math.abs(f.x - x) < 1e-4 && Math.abs(f.y - y) < 1e-4)) {
+                    feasible.push({ x, y, z: c1 * x + c2 * y });
+                }
+            });
+
+            if (feasible.length === 0) {
+                errBox.innerText = '⚠️ Tidak ditemukan daerah layak (Infeasible Solution). Periksa kembali nilai ruas kanan (bᵢ).';
+                errBox.classList.remove('hidden');
+                return;
+            }
+
+            let bestIdx = 0;
+            feasible.forEach((pt, idx) => {
+                if (type === 'max' && pt.z > feasible[bestIdx].z) bestIdx = idx;
+                if (type === 'min' && pt.z < feasible[bestIdx].z) bestIdx = idx;
+            });
+            const optPt = feasible[bestIdx];
+
+            document.getElementById('resLpX1').innerText = fmtNum(optPt.x, 2);
+            document.getElementById('resLpX2').innerText = fmtNum(optPt.y, 2);
+            document.getElementById('resLpZ').innerText = fmtNum(optPt.z, 2);
+
+            const tbody = document.getElementById('lpCornerBody');
+            tbody.innerHTML = '';
+            const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+            feasible.forEach((pt, idx) => {
+                const isBest = idx === bestIdx;
+                tbody.innerHTML += `
+                    <tr class="${isBest ? 'bg-emerald-50 font-bold text-emerald-900' : ''}">
+                        <td class="py-2 px-3">${letters[idx] || 'P' + idx}</td>
+                        <td class="py-2 px-3 font-mono">(${fmtNum(pt.x, 2)}, ${fmtNum(pt.y, 2)})</td>
+                        <td class="py-2 px-3 font-mono">${fmtNum(pt.z, 2)}</td>
+                        <td class="py-2 px-3">${isBest ? '<span class="px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[11px]">Solusi Optimal ★</span>' : '<span class="text-slate-500">Titik Layak</span>'}</td>
+                    </tr>`;
+            });
+
+            const modeLabel = type === 'max' ? 'Maksimasi' : 'Minimasi';
+            document.getElementById('uraian-lp').innerHTML = `
+                <p><strong>1. Formulasi Model:</strong> Tujuan <strong>${modeLabel} Z = ${c1}X₁ + ${c2}X₂</strong> dievaluasi pada <strong>${feasible.length} titik ekstrem</strong> yang memenuhi seluruh pertidaksamaan kendala.</p>
+                <p><strong>2. Evaluasi Titik Sudut & Solusi Optimal:</strong> Titik optimal dicapai pada koordinat <strong>(X₁* = ${fmtNum(optPt.x, 2)}, X₂* = ${fmtNum(optPt.y, 2)})</strong> yang menghasilkan nilai fungsi tujuan optimal sebesar <strong>Z* = ${fmtNum(optPt.z, 2)}</strong>.</p>
+                <p><strong>3. Keputusan Alokasi:</strong> Manajemen disarankan mengalokasikan sumber daya untuk memproduksi/menjalankan variabel keputusan pertama sebanyak <strong>${fmtNum(optPt.x, 2)} unit</strong> dan variabel kedua sebanyak <strong>${fmtNum(optPt.y, 2)} unit</strong>.</p>
+            `;
+
+            autoConclusions.lp = `Berdasarkan metode grafik Linear Programming (${modeLabel} Z = ${c1}X₁ + ${c2}X₂), solusi optimal dicapai pada titik (X₁* = ${fmtNum(optPt.x, 2)}, X₂* = ${fmtNum(optPt.y, 2)}) dengan nilai optimal Z* = ${fmtNum(optPt.z, 2)}.`;
+            plainTextReports.lp = `MODEL LP: ${modeLabel} Z = ${c1}X₁ + ${c2}X₂\nSOLUSI OPTIMAL: X₁* = ${fmtNum(optPt.x, 2)} | X₂* = ${fmtNum(optPt.y, 2)} | Z* = ${fmtNum(optPt.z, 2)}`;
+
+            const maxAxis = Math.max(10, ...feasible.map(p => Math.max(p.x, p.y) * 1.35));
+            const colors = ['#1e3a8a', '#d97706', '#7c3aed'];
+            const datasets = constraints.map((c, idx) => {
+                const pts = [];
+                if (c.a2 !== 0 && c.a1 !== 0) {
+                    pts.push({ x: 0, y: c.b / c.a2 });
+                    pts.push({ x: c.b / c.a1, y: 0 });
+                } else if (c.a1 === 0 && c.a2 !== 0) {
+                    pts.push({ x: 0, y: c.b / c.a2 }, { x: maxAxis, y: c.b / c.a2 });
+                } else if (c.a2 === 0 && c.a1 !== 0) {
+                    pts.push({ x: c.b / c.a1, y: 0 }, { x: c.b / c.a1, y: maxAxis });
+                }
+                return { label: `${c.name}: ${c.a1}X₁ + ${c.a2}X₂ ≤ ${c.b}`, data: pts, showLine: true, borderColor: colors[idx % 3], borderWidth: 2, pointRadius: 3, fill: false };
+            });
+
+            const cx = feasible.reduce((s, p) => s + p.x, 0) / feasible.length;
+            const cy = feasible.reduce((s, p) => s + p.y, 0) / feasible.length;
+            const polyPts = [...feasible].sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+            if (polyPts.length > 2) polyPts.push(polyPts[0]);
+
+            datasets.push({ label: 'Daerah Layak (Feasible Region)', data: polyPts, showLine: true, borderColor: 'rgba(16, 185, 129, 0.7)', backgroundColor: 'rgba(16, 185, 129, 0.18)', fill: true, pointRadius: 4 });
+            datasets.push({ label: `Titik Optimal (${fmtNum(optPt.x, 1)}, ${fmtNum(optPt.y, 1)})`, data: [{ x: optPt.x, y: optPt.y }], backgroundColor: '#dc2626', borderColor: '#ffffff', borderWidth: 2, pointRadius: 8 });
+
+            if (charts.lp) charts.lp.destroy();
+            charts.lp = new Chart(document.getElementById('chart-lp').getContext('2d'), {
+                type: 'scatter',
+                data: { datasets },
+                options: {
+                    responsive: true, maintainAspectRatio: false, animation: false,
+                    scales: {
+                        x: { min: 0, max: Math.ceil(maxAxis), title: { display: true, text: 'Variabel X₁' } },
+                        y: { min: 0, max: Math.ceil(maxAxis), title: { display: true, text: 'Variabel X₂' } }
+                    },
+                    plugins: { legend: { position: 'bottom' } }
+                }
+            });
+
+            renderPdfExportCard('lp');
+            document.getElementById('lpEmptyState').classList.add('hidden');
+            document.getElementById('lpResultContainer').classList.remove('hidden');
+            saveAllDrafts();
+        }
+
+        // =========================================================================
+        // MODUL 3: TRANSPORTATION PROBLEM (NWC & VAM)
+        // =========================================================================
+        function loadSampleTrans() {
+            const c = [[8, 6, 10], [9, 12, 13], [14, 9, 16]];
+            const s = [150, 250, 100];
+            const d = [200, 150, 150];
+            for (let i = 0; i < 3; i++) {
+                for (let j = 0; j < 3; j++) document.getElementById(`tc_${i}_${j}`).value = c[i][j];
+                document.getElementById(`ts_${i}`).value = s[i];
+                document.getElementById(`td_${i}`).value = d[i];
+            }
+            document.getElementById('transError').classList.add('hidden');
+            saveAllDrafts();
+            showToast('📋 Contoh kasus Transportasi berhasil dimuat. Klik "Hitung & Analisis Hasil".');
+        }
+
+        function resetFormTrans() {
+            for (let i = 0; i < 3; i++) {
+                for (let j = 0; j < 3; j++) document.getElementById(`tc_${i}_${j}`).value = '';
+                document.getElementById(`ts_${i}`).value = '';
+                document.getElementById(`td_${i}`).value = '';
+            }
+            document.getElementById('transSumBadge').innerText = 'Total S / D';
+            document.getElementById('transError').classList.add('hidden');
+            document.getElementById('transResultContainer').classList.add('hidden');
+            document.getElementById('transEmptyState').classList.remove('hidden');
+            saveAllDrafts();
+        }
+
+        function solveNWC(costs, supply, demand) {
+            const m = supply.length, n = demand.length;
+            const alloc = Array.from({ length: m }, () => Array(n).fill(0));
+            const s = [...supply], d = [...demand];
+            let i = 0, j = 0;
+            while (i < m && j < n) {
+                const qty = Math.min(s[i], d[j]);
+                alloc[i][j] = qty;
+                s[i] -= qty; d[j] -= qty;
+                if (s[i] === 0 && i < m - 1) i++;
+                else if (d[j] === 0) j++;
+                else i++;
+            }
+            let total = 0;
+            for (let r = 0; r < m; r++) for (let c = 0; c < n; c++) total += alloc[r][c] * costs[r][c];
+            return { alloc, total };
+        }
+
+        function solveVAM(costs, supply, demand) {
+            const m = supply.length, n = demand.length;
+            const alloc = Array.from({ length: m }, () => Array(n).fill(0));
+            const s = [...supply], d = [...demand];
+            const rowDone = Array(m).fill(false), colDone = Array(n).fill(false);
+
+            while (rowDone.includes(false) && colDone.includes(false)) {
+                let maxPen = -1, targetType = 'row', targetIdx = 0;
+                for (let r = 0; r < m; r++) {
+                    if (rowDone[r]) continue;
+                    const active = [];
+                    for (let c = 0; c < n; c++) if (!colDone[c]) active.push(costs[r][c]);
+                    active.sort((a, b) => a - b);
+                    const pen = active.length > 1 ? (active[1] - active[0]) : (active[0] || 0);
+                    if (pen > maxPen) { maxPen = pen; targetType = 'row'; targetIdx = r; }
+                }
+                for (let c = 0; c < n; c++) {
+                    if (colDone[c]) continue;
+                    const active = [];
+                    for (let r = 0; r < m; r++) if (!rowDone[r]) active.push(costs[r][c]);
+                    active.sort((a, b) => a - b);
+                    const pen = active.length > 1 ? (active[1] - active[0]) : (active[0] || 0);
+                    if (pen > maxPen) { maxPen = pen; targetType = 'col'; targetIdx = c; }
+                }
+
+                let bestR = -1, bestC = -1, minCost = Infinity;
+                if (targetType === 'row') {
+                    bestR = targetIdx;
+                    for (let c = 0; c < n; c++) if (!colDone[c] && costs[bestR][c] < minCost) { minCost = costs[bestR][c]; bestC = c; }
+                } else {
+                    bestC = targetIdx;
+                    for (let r = 0; r < m; r++) if (!rowDone[r] && costs[r][bestC] < minCost) { minCost = costs[r][bestC]; bestR = r; }
+                }
+
+                const qty = Math.min(s[bestR], d[bestC]);
+                alloc[bestR][bestC] = qty;
+                s[bestR] -= qty; d[bestC] -= qty;
+                if (s[bestR] === 0) rowDone[bestR] = true;
+                if (d[bestC] === 0) colDone[bestC] = true;
+            }
+            let total = 0;
+            for (let r = 0; r < m; r++) for (let c = 0; c < n; c++) total += alloc[r][c] * costs[r][c];
+            return { alloc, total };
+        }
+
+        function renderAllocTable(costs, alloc, rowNames, colNames) {
+            let html = `<table class="w-full text-center border-collapse text-xs"><thead><tr class="bg-slate-100 text-slate-600"><th class="p-2 text-left border border-slate-200">Rute</th>`;
+            colNames.forEach(c => html += `<th class="p-2 border border-slate-200">${c}</th>`);
+            html += `</tr></thead><tbody>`;
+            rowNames.forEach((r, i) => {
+                html += `<tr><td class="p-2 text-left font-bold border border-slate-200 bg-slate-50">${r}</td>`;
+                colNames.forEach((_, j) => {
+                    const q = alloc[i][j];
+                    html += `<td class="p-2 border border-slate-200 ${q > 0 ? 'bg-emerald-50/70' : ''}">
+                        <span class="block text-[10px] text-slate-400">c=${costs[i][j]}</span>
+                        <span class="font-extrabold ${q > 0 ? 'text-navy-900' : 'text-slate-300'}">${q > 0 ? q + ' u' : '-'}</span>
+                    </td>`;
+                });
+                html += `</tr>`;
+            });
+            html += `</tbody></table>`;
+            return html;
+        }
+
+        function calculateTrans() {
+            const errBox = document.getElementById('transError');
+            const costs = [], supply = [], demand = [];
+            for (let i = 0; i < 3; i++) {
+                const row = [];
+                for (let j = 0; j < 3; j++) {
+                    const v = parseFloat(document.getElementById(`tc_${i}_${j}`).value);
+                    if (isNaN(v) || v < 0) {
+                        errBox.innerText = '⚠️ Harap lengkapi seluruh sel matriks biaya pengiriman (angka ≥ 0).';
+                        errBox.classList.remove('hidden');
+                        return;
+                    }
+                    row.push(v);
+                }
+                costs.push(row);
+                const sv = parseFloat(document.getElementById(`ts_${i}`).value);
+                const dv = parseFloat(document.getElementById(`td_${i}`).value);
+                if (isNaN(sv) || sv <= 0 || isNaN(dv) || dv <= 0) {
+                    errBox.innerText = '⚠️ Harap isi seluruh kapasitas Supply (Sᵢ > 0) dan permintaan Demand (Dⱼ > 0).';
+                    errBox.classList.remove('hidden');
+                    return;
+                }
+                supply.push(sv);
+                demand.push(dv);
+            }
+            errBox.classList.add('hidden');
+
+            const sumS = supply.reduce((a, b) => a + b, 0);
+            const sumD = demand.reduce((a, b) => a + b, 0);
+            document.getElementById('transSumBadge').innerText = `S:${sumS} | D:${sumD}`;
+
+            const rowNames = ['Cikarang', 'Karawang', 'Tangerang'];
+            const colNames = ['Jakarta', 'Bandung', 'Surabaya'];
+            let statusNote = 'Model Seimbang (Balanced: Total Supply = Total Demand)';
+
+            if (sumS > sumD) {
+                colNames.push('Dummy');
+                demand.push(sumS - sumD);
+                costs.forEach(r => r.push(0));
+                statusNote = `Penambahan Kolom Dummy (${sumS - sumD} unit) karena Supply > Demand`;
+            } else if (sumD > sumS) {
+                rowNames.push('Dummy');
+                supply.push(sumD - sumS);
+                costs.push(Array(colNames.length).fill(0));
+                statusNote = `Penambahan Baris Dummy (${sumD - sumS} unit) karena Demand > Supply`;
+            }
+
+            const nwc = solveNWC(costs, supply, demand);
+            const vam = solveVAM(costs, supply, demand);
+            const saving = nwc.total - vam.total;
+
+            document.getElementById('nwcCostLabel').innerText = fmtRp(nwc.total * 1000);
+            document.getElementById('vamCostLabel').innerText = fmtRp(vam.total * 1000);
+            document.getElementById('nwcTableWrap').innerHTML = renderAllocTable(costs, nwc.alloc, rowNames, colNames);
+            document.getElementById('vamTableWrap').innerHTML = renderAllocTable(costs, vam.alloc, rowNames, colNames);
+
+            document.getElementById('uraian-trans').innerHTML = `
+                <p><strong>1. Status Keseimbangan Model:</strong> Total Supply = <strong>${sumS} unit</strong> dan Total Demand = <strong>${sumD} unit</strong> (${statusNote}).</p>
+                <p><strong>2. Perbandingan Biaya Metode:</strong> Metode <em>Northwest Corner (NWC)</em> menghasilkan total biaya distribusi sebesar <strong>${fmtRp(nwc.total * 1000)}</strong>, sedangkan <em>Vogel's Approximation Method (VAM)</em> menekan biaya menjadi <strong>${fmtRp(vam.total * 1000)}</strong>.</p>
+                <p><strong>3. Efisiensi Logistik:</strong> Penerapan alokasi rute VAM menghasilkan penghematan biaya transportasi sebesar <strong>${fmtRp(saving * 1000)}</strong> dibandingkan alokasi NWC.</p>
+            `;
+
+            autoConclusions.trans = `Pada permasalahan distribusi logistik (${statusNote}), metode VAM menghasilkan total biaya minimum sebesar ${fmtRp(vam.total * 1000)}, lebih hemat ${fmtRp(saving * 1000)} dibandingkan metode Northwest Corner (${fmtRp(nwc.total * 1000)}).`;
+            plainTextReports.trans = `STATUS MODEL: ${statusNote}\nBIAYA NWC: ${fmtRp(nwc.total * 1000)} | BIAYA VAM: ${fmtRp(vam.total * 1000)} | PENGHEMATAN: ${fmtRp(saving * 1000)}`;
+
+            if (charts.trans) charts.trans.destroy();
+            charts.trans = new Chart(document.getElementById('chart-trans').getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: ['Northwest Corner (NWC)', "Vogel's Approximation (VAM)"],
+                    datasets: [{ label: 'Total Biaya Distribusi (Ribu Rp)', data: [nwc.total, vam.total], backgroundColor: ['#f59e0b', '#059669'], borderRadius: 8, barThickness: 54 }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } } }
+            });
+
+            renderPdfExportCard('trans');
+            document.getElementById('transEmptyState').classList.add('hidden');
+            document.getElementById('transResultContainer').classList.remove('hidden');
+            saveAllDrafts();
+        }
+
+        // =========================================================================
+        // MODUL 4: NETWORK MODELS (PERT / CPM)
+        // =========================================================================
+        let pertList = [
+            { id: 'A', desc: 'Analisis Kebutuhan Sistem', pred: '-', a: '', m: '', b: '' },
+            { id: 'B', desc: 'Perancangan Arsitektur & Basis Data', pred: 'A', a: '', m: '', b: '' },
+            { id: 'C', desc: 'Desain Antarmuka Pengguna (UI/UX)', pred: 'A', a: '', m: '', b: '' },
+            { id: 'D', desc: 'Pengembangan Backend & API', pred: 'B', a: '', m: '', b: '' },
+            { id: 'E', desc: 'Pengembangan Frontend Web', pred: 'B,C', a: '', m: '', b: '' },
+            { id: 'F', desc: 'Pengujian UAT & Deployment', pred: 'D,E', a: '', m: '', b: '' }
+        ];
+
+        function renderPertInputTable() {
+            const tbody = document.getElementById('pertInputRows');
+            if (!tbody) return;
+            tbody.innerHTML = '';
+            pertList.forEach((act, idx) => {
+                tbody.innerHTML += `
+                    <tr>
+                        <td class="p-2 font-extrabold text-navy-900">${act.id}</td>
+                        <td class="p-2"><input type="text" value="${act.desc}" onchange="pertList[${idx}].desc=this.value; saveAllDrafts();" class="w-full border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-medium"></td>
+                        <td class="p-2 text-center"><input type="text" value="${act.pred}" onchange="pertList[${idx}].pred=this.value.toUpperCase(); saveAllDrafts();" class="w-20 text-center font-mono border border-slate-300 rounded-lg py-1 text-xs"></td>
+                        <td class="p-2 text-center"><input type="number" step="0.5" placeholder="a" value="${act.a}" onchange="pertList[${idx}].a=this.value; saveAllDrafts();" class="w-16 text-center border border-slate-300 rounded-lg py-1 text-xs font-semibold"></td>
+                        <td class="p-2 text-center"><input type="number" step="0.5" placeholder="m" value="${act.m}" onchange="pertList[${idx}].m=this.value; saveAllDrafts();" class="w-16 text-center border border-slate-300 rounded-lg py-1 text-xs font-semibold"></td>
+                        <td class="p-2 text-center"><input type="number" step="0.5" placeholder="b" value="${act.b}" onchange="pertList[${idx}].b=this.value; saveAllDrafts();" class="w-16 text-center border border-slate-300 rounded-lg py-1 text-xs font-semibold"></td>
+                    </tr>`;
+            });
+        }
+
+        function loadSamplePERT() {
+            pertList = [
+                { id: 'A', desc: 'Analisis Kebutuhan Sistem', pred: '-', a: 2, m: 3, b: 4 },
+                { id: 'B', desc: 'Perancangan Arsitektur & Basis Data', pred: 'A', a: 3, m: 4, b: 5 },
+                { id: 'C', desc: 'Desain Antarmuka Pengguna (UI/UX)', pred: 'A', a: 2, m: 3, b: 10 },
+                { id: 'D', desc: 'Pengembangan Backend & API', pred: 'B', a: 4, m: 6, b: 8 },
+                { id: 'E', desc: 'Pengembangan Frontend Web', pred: 'B,C', a: 3, m: 5, b: 7 },
+                { id: 'F', desc: 'Pengujian UAT & Deployment', pred: 'D,E', a: 2, m: 3, b: 4 }
+            ];
+            renderPertInputTable();
+            document.getElementById('pertError').classList.add('hidden');
+            saveAllDrafts();
+            showToast('📋 Contoh kasus PERT/CPM berhasil dimuat. Klik "Hitung & Analisis Hasil".');
+        }
+
+        function resetFormPERT() {
+            pertList.forEach(a => { a.a = ''; a.m = ''; a.b = ''; });
+            renderPertInputTable();
+            document.getElementById('pertError').classList.add('hidden');
+            document.getElementById('pertResultContainer').classList.add('hidden');
+            document.getElementById('pertEmptyState').classList.remove('hidden');
+            saveAllDrafts();
+        }
+
+        function calculatePERT() {
+            const errBox = document.getElementById('pertError');
+            const map = {};
+            for (const act of pertList) {
+                const a = parseFloat(act.a), m = parseFloat(act.m), b = parseFloat(act.b);
+                if (isNaN(a) || isNaN(m) || isNaN(b) || a < 0 || m < a || b < m) {
+                    errBox.innerText = `⚠️ Aktivitas ${act.id}: pastikan seluruh waktu diisi dan memenuhi syarat 0 ≤ a ≤ m ≤ b.`;
+                    errBox.classList.remove('hidden');
+                    return;
+                }
+                const te = (a + 4 * m + b) / 6;
+                const variance = Math.pow((b - a) / 6, 2);
+                const preds = act.pred.trim() === '-' || act.pred.trim() === '' ? [] : act.pred.split(',').map(s => s.trim());
+                map[act.id] = { ...act, te, variance, preds, es: 0, ef: 0, ls: 0, lf: 0, slack: 0, critical: false };
+            }
+            errBox.classList.add('hidden');
+
+            const ids = pertList.map(x => x.id);
+            for (let pass = 0; pass < ids.length; pass++) {
+                ids.forEach(id => {
+                    const node = map[id];
+                    let maxEf = 0;
+                    node.preds.forEach(pid => { if (map[pid]) maxEf = Math.max(maxEf, map[pid].ef); });
+                    node.es = maxEf;
+                    node.ef = node.es + node.te;
+                });
+            }
+
+            const projectDuration = Math.max(...ids.map(id => map[id].ef));
+            ids.forEach(id => { map[id].lf = projectDuration; map[id].ls = projectDuration - map[id].te; });
+
+            for (let pass = 0; pass < ids.length; pass++) {
+                [...ids].reverse().forEach(id => {
+                    const node = map[id];
+                    const succs = ids.filter(sid => map[sid].preds.includes(id));
+                    if (succs.length > 0) node.lf = Math.min(...succs.map(sid => map[sid].ls));
+                    node.ls = node.lf - node.te;
+                    node.slack = Math.max(0, node.ls - node.es);
+                    node.critical = node.slack < 1e-4;
+                });
+            }
+
+            const criticalNodes = ids.filter(id => map[id].critical);
+            const totalVar = criticalNodes.reduce((s, id) => s + map[id].variance, 0);
+            const stdDev = Math.sqrt(totalVar);
+
+            document.getElementById('resPertDur').innerText = `${fmtNum(projectDuration, 2)} Minggu`;
+            document.getElementById('resPertPath').innerText = criticalNodes.join(' → ');
+            document.getElementById('resPertStd').innerText = `${fmtNum(stdDev, 2)} Minggu`;
+
+            const tbody = document.getElementById('pertResultRows');
+            tbody.innerHTML = '';
+            ids.forEach(id => {
+                const n = map[id];
+                tbody.innerHTML += `
+                    <tr class="${n.critical ? 'bg-red-50/70 font-semibold' : ''}">
+                        <td class="p-2 font-extrabold">${n.id}</td>
+                        <td class="p-2">${n.desc}</td>
+                        <td class="p-2 text-center font-mono">${n.pred}</td>
+                        <td class="p-2 text-center font-mono">${fmtNum(n.te, 2)}</td>
+                        <td class="p-2 text-center font-mono">${fmtNum(n.es, 1)} / ${fmtNum(n.ef, 1)}</td>
+                        <td class="p-2 text-center font-mono">${fmtNum(n.ls, 1)} / ${fmtNum(n.lf, 1)}</td>
+                        <td class="p-2 text-center font-mono ${n.critical ? 'text-red-600 font-bold' : ''}">${fmtNum(n.slack, 2)}</td>
+                        <td class="p-2 text-center">${n.critical ? '<span class="px-2 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold">KRITIS</span>' : '<span class="text-slate-500">Non-Kritis</span>'}</td>
+                    </tr>`;
+            });
+
+            document.getElementById('uraian-pert').innerHTML = `
+                <p><strong>1. Estimasi Durasi Proyek:</strong> Berdasarkan perhitungan <em>Forward-Backward Pass</em>, total waktu penyelesaian proyek adalah <strong>${fmtNum(projectDuration, 2)} minggu</strong> dengan standar deviasi jalur kritis sebesar <strong>σ = ${fmtNum(stdDev, 2)} minggu</strong>.</p>
+                <p><strong>2. Identifikasi Jalur Kritis (Slack = 0):</strong> Jalur kritis proyek melewati rangkaian aktivitas <strong>${criticalNodes.join(' → ')}</strong>. Aktivitas pada jalur ini tidak memiliki kelonggaran waktu sehingga keterlambatan 1 minggu saja akan menunda penyelesaian seluruh proyek.</p>
+                <p><strong>3. Mitigasi Risiko:</strong> Manajer proyek perlu memprioritaskan sumber daya pada aktivitas kritis dan memanfaatkan waktu <em>Slack</em> pada aktivitas non-kritis sebagai cadangan sumber daya.</p>
+            `;
+
+            autoConclusions.pert = `Total durasi penyelesaian proyek berdasarkan analisis PERT/CPM adalah ${fmtNum(projectDuration, 2)} minggu (σ = ${fmtNum(stdDev, 2)} minggu) dengan Jalur Kritis (Critical Path) pada aktivitas ${criticalNodes.join(' → ')}.`;
+            plainTextReports.pert = `DURASI PROYEK: ${fmtNum(projectDuration, 2)} minggu | JALUR KRITIS: ${criticalNodes.join(' -> ')} | STANDAR DEVIASI: ${fmtNum(stdDev, 2)} minggu`;
+
+            if (charts.pert) charts.pert.destroy();
+            charts.pert = new Chart(document.getElementById('chart-pert').getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: ids.map(id => `Aktivitas ${id}`),
+                    datasets: [
+                        { label: 'Durasi Ekspektasi (te)', data: ids.map(id => map[id].te), backgroundColor: ids.map(id => map[id].critical ? '#dc2626' : '#1e3a8a'), borderRadius: 6 },
+                        { label: 'Waktu Longgar (Slack)', data: ids.map(id => map[id].slack), backgroundColor: '#94a3b8', borderRadius: 6 }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { position: 'bottom' } } }
+            });
+
+            renderPdfExportCard('pert');
+            document.getElementById('pertEmptyState').classList.add('hidden');
+            document.getElementById('pertResultContainer').classList.remove('hidden');
+            saveAllDrafts();
+        }
+
+        // =========================================================================
+        // MODUL 5: INVENTORY CONTROL (EOQ & ROP)
+        // =========================================================================
+        function loadSampleEOQ() {
+            document.getElementById('eoqD').value = 2400;
+            document.getElementById('eoqS').value = 150000;
+            document.getElementById('eoqH').value = 8000;
+            document.getElementById('eoqL').value = 6;
+            document.getElementById('eoqDays').value = 300;
+            document.getElementById('eoqError').classList.add('hidden');
+            saveAllDrafts();
+            showToast('📋 Contoh kasus EOQ berhasil dimuat. Klik "Hitung & Analisis Hasil".');
+        }
+
+        function resetFormEOQ() {
+            ['eoqD', 'eoqS', 'eoqH', 'eoqL', 'eoqDays'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+            document.getElementById('eoqError').classList.add('hidden');
+            document.getElementById('eoqResultContainer').classList.add('hidden');
+            document.getElementById('eoqEmptyState').classList.remove('hidden');
+            saveAllDrafts();
+        }
+
+        function calculateEOQ() {
+            const D = parseFloat(document.getElementById('eoqD').value);
+            const S = parseFloat(document.getElementById('eoqS').value);
+            const H = parseFloat(document.getElementById('eoqH').value);
+            const L = parseFloat(document.getElementById('eoqL').value);
+            const days = parseFloat(document.getElementById('eoqDays').value);
+            const errBox = document.getElementById('eoqError');
+
+            if (isNaN(D) || isNaN(S) || isNaN(H) || isNaN(L) || isNaN(days) || D <= 0 || S <= 0 || H <= 0 || L < 0 || days <= 0) {
+                errBox.innerText = '⚠️ Harap isi seluruh parameter D, S, H, Hari Kerja (> 0) dan Lead Time (≥ 0) dengan valid.';
+                errBox.classList.remove('hidden');
+                return;
+            }
+            errBox.classList.add('hidden');
+
+            const eoq = Math.sqrt((2 * D * S) / H);
+            const dailyDemand = D / days;
+            const rop = dailyDemand * L;
+            const freq = D / eoq;
+            const cycleDays = days / freq;
+            const orderCost = (D / eoq) * S;
+            const holdCost = (eoq / 2) * H;
+            const tic = orderCost + holdCost;
+
+            document.getElementById('resEoqQ').innerText = `${fmtNum(eoq, 1)} Unit`;
+            document.getElementById('resEoqRop').innerText = `${fmtNum(rop, 1)} Unit`;
+            document.getElementById('resEoqFreq').innerText = `${fmtNum(freq, 1)}x / Thn`;
+            document.getElementById('resEoqCycle').innerText = `Siklus: ${fmtNum(cycleDays, 1)} hari`;
+            document.getElementById('resEoqTic').innerText = fmtRp(tic);
+
+            document.getElementById('uraian-eoq').innerHTML = `
+                <p><strong>1. Kuantitas Pemesanan Ekonomis (EOQ):</strong> Ukuran pemesanan optimal setiap kali order adalah <span class="font-mono font-bold">Q* = √[(2 × ${D} × ${fmtRp(S)}) / ${fmtRp(H)}] = ${fmtNum(eoq, 2)} unit</span>.</p>
+                <p><strong>2. Titik Pemesanan Ulang (ROP):</strong> Dengan permintaan harian rata-rata <strong>${fmtNum(dailyDemand, 2)} unit/hari</strong> dan <em>lead time</em> <strong>${L} hari</strong>, pesanan baru wajib dilakukan saat stok di gudang menyentuh level <strong>${fmtNum(rop, 1)} unit</strong>.</p>
+                <p><strong>3. Keseimbangan Biaya Persediaan (TIC):</strong> Pada titik optimal Q*, Biaya Pemesanan Tahunan (<strong>${fmtRp(orderCost)}</strong>) seimbang dengan Biaya Penyimpanan Tahunan (<strong>${fmtRp(holdCost)}</strong>), menghasilkan Total Biaya Persediaan minimum sebesar <strong>${fmtRp(tic)}/tahun</strong>.</p>
+            `;
+
+            autoConclusions.eoq = `Kebijakan persediaan optimal dicapai dengan kuantitas pemesanan EOQ (Q*) = ${fmtNum(eoq, 1)} unit per pesan, Reorder Point (ROP) = ${fmtNum(rop, 1)} unit, frekuensi ${fmtNum(freq, 1)} kali/tahun, serta Total Biaya Persediaan minimum ${fmtRp(tic)}.`;
+            plainTextReports.eoq = `PARAMETER EOQ: D=${D}, S=${fmtRp(S)}, H=${fmtRp(H)}, L=${L} hari, Hari Kerja=${days}\nHASIL: EOQ=${fmtNum(eoq, 2)} unit | ROP=${fmtNum(rop, 2)} unit | Frekuensi=${fmtNum(freq, 2)}x/tahun | TIC=${fmtRp(tic)}`;
+
+            const labels = [], holdArr = [], ordArr = [], totArr = [];
+            for (let m = 0.25; m <= 2.0; m += 0.15) {
+                const q = Math.max(1, Math.round(eoq * m));
+                labels.push(q + ' u');
+                const hc = (q / 2) * H;
+                const oc = (D / q) * S;
+                holdArr.push(hc);
+                ordArr.push(oc);
+                totArr.push(hc + oc);
+            }
+
+            if (charts.eoq) charts.eoq.destroy();
+            charts.eoq = new Chart(document.getElementById('chart-eoq').getContext('2d'), {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [
+                        { label: 'Total Biaya (TIC)', data: totArr, borderColor: '#0f172a', borderWidth: 2.5, tension: 0.25 },
+                        { label: 'Biaya Simpan (Holding)', data: holdArr, borderColor: '#059669', borderWidth: 2, tension: 0.1 },
+                        { label: 'Biaya Pesan (Ordering)', data: ordArr, borderColor: '#d97706', borderWidth: 2, tension: 0.25 }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { position: 'bottom' } } }
+            });
+
+            renderPdfExportCard('eoq');
+            document.getElementById('eoqEmptyState').classList.add('hidden');
+            document.getElementById('eoqResultContainer').classList.remove('hidden');
+            saveAllDrafts();
+        }
+
+        // =========================================================================
+        // MODUL 6: TEORI ANTREAN (M/M/1) & DECISION ANALYSIS
+        // =========================================================================
+        function loadSampleQueue() {
+            document.getElementById('qLambda').value = 12;
+            document.getElementById('qMu').value = 15;
+            document.getElementById('dp_0').value = 0.30;
+            document.getElementById('dp_1').value = 0.50;
+            document.getElementById('dp_2').value = 0.20;
+            const payoff = [[450, 220, -120], [320, 260, 40], [180, 160, 100]];
+            for (let i = 0; i < 3; i++) {
+                for (let j = 0; j < 3; j++) document.getElementById(`dv_${i}_${j}`).value = payoff[i][j];
+            }
+            document.getElementById('queueError').classList.add('hidden');
+            saveAllDrafts();
+            showToast('📋 Contoh kasus Antrean M/M/1 & Decision Analysis berhasil dimuat. Klik "Hitung & Analisis Hasil".');
+        }
+
+        function resetFormQueue() {
+            ['qLambda', 'qMu', 'dp_0', 'dp_1', 'dp_2'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.value = '';
+            });
+            for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) document.getElementById(`dv_${i}_${j}`).value = '';
+            document.getElementById('queueError').classList.add('hidden');
+            document.getElementById('queueResultContainer').classList.add('hidden');
+            document.getElementById('queueEmptyState').classList.remove('hidden');
+            saveAllDrafts();
+        }
+
+        function calculateQueue() {
+            const lam = parseFloat(document.getElementById('qLambda').value);
+            const mu = parseFloat(document.getElementById('qMu').value);
+            const probs = [0, 1, 2].map(j => parseFloat(document.getElementById(`dp_${j}`).value));
+            const errBox = document.getElementById('queueError');
+
+            if (isNaN(lam) || isNaN(mu) || lam <= 0 || mu <= 0) {
+                errBox.innerText = '⚠️ Harap isi Tingkat Kedatangan (λ > 0) dan Tingkat Pelayanan (μ > 0).';
+                errBox.classList.remove('hidden');
+                return;
+            }
+            if (lam >= mu) {
+                errBox.innerText = '⚠️ Sistem Antrean Tidak Stabil! Tingkat kedatangan (λ) harus lebih kecil daripada tingkat pelayanan (μ).';
+                errBox.classList.remove('hidden');
+                return;
+            }
+            if (probs.some(p => isNaN(p) || p < 0) || Math.abs(probs.reduce((a, b) => a + b, 0) - 1) > 0.01) {
+                errBox.innerText = '⚠️ Harap isi probabilitas P₁, P₂, P₃ dengan jumlah total tepat sama dengan 1.00.';
+                errBox.classList.remove('hidden');
+                return;
+            }
+
+            const matrix = [];
+            for (let i = 0; i < 3; i++) {
+                const row = [];
+                for (let j = 0; j < 3; j++) {
+                    const val = parseFloat(document.getElementById(`dv_${i}_${j}`).value);
+                    if (isNaN(val)) {
+                        errBox.innerText = '⚠️ Harap lengkapi seluruh nilai Payoff pada matriks keputusan.';
+                        errBox.classList.remove('hidden');
+                        return;
+                    }
+                    row.push(val);
+                }
+                matrix.push(row);
+            }
+            errBox.classList.add('hidden');
+
+            // 1. Komputasi M/M/1
+            const rho = lam / mu;
+            const p0 = 1 - rho;
+            const lq = (lam * lam) / (mu * (mu - lam));
+            const ls = lam / (mu - lam);
+            const wqMin = (lq / lam) * 60;
+            const wsMin = (ls / lam) * 60;
+
+            document.getElementById('resQRho').innerText = `${fmtNum(rho * 100, 1)}%`;
+            document.getElementById('resQP0').innerText = `${fmtNum(p0 * 100, 1)}%`;
+            document.getElementById('resQLq').innerText = `${fmtNum(lq, 2)} org`;
+            document.getElementById('resQLs').innerText = `${fmtNum(ls, 2)} org`;
+            document.getElementById('resQWq').innerText = `${fmtNum(wqMin, 1)} mnt`;
+            document.getElementById('resQWs').innerText = `${fmtNum(wsMin, 1)} mnt`;
+
+            // 2. Komputasi Decision Analysis
+            const alts = ['A1: Data Center Mandiri', 'A2: Hybrid Cloud Server', 'A3: Full Managed Cloud'];
+            const colMax = [0, 1, 2].map(j => Math.max(...matrix.map(r => r[j])));
+            const evals = matrix.map((row, i) => {
+                const maximax = Math.max(...row);
+                const maximin = Math.min(...row);
+                const maxRegret = Math.max(...row.map((v, j) => colMax[j] - v));
+                const emv = row.reduce((sum, v, j) => sum + v * probs[j], 0);
+                return { name: alts[i], maximax, maximin, maxRegret, emv };
+            });
+
+            const bestMaximax = evals.reduce((a, b) => b.maximax > a.maximax ? b : a);
+            const bestMaximin = evals.reduce((a, b) => b.maximin > a.maximin ? b : a);
+            const bestRegret = evals.reduce((a, b) => b.maxRegret < a.maxRegret ? b : a);
+            const bestEmv = evals.reduce((a, b) => b.emv > a.emv ? b : a);
+
+            document.getElementById('decisionSummaryCards').innerHTML = `
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200"><span class="text-[11px] font-bold text-slate-400 block">MAXIMAX (Optimis)</span><span class="text-xs font-extrabold text-navy-900">${bestMaximax.name} (${bestMaximax.maximax})</span></div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200"><span class="text-[11px] font-bold text-slate-400 block">MAXIMIN (Pesimis)</span><span class="text-xs font-extrabold text-navy-900">${bestMaximin.name} (${bestMaximin.maximin})</span></div>
+                <div class="p-3 rounded-xl bg-slate-50 border border-slate-200"><span class="text-[11px] font-bold text-slate-400 block">MINIMAX REGRET</span><span class="text-xs font-extrabold text-navy-900">${bestRegret.name} (${bestRegret.maxRegret})</span></div>
+                <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-300"><span class="text-[11px] font-bold text-emerald-700 block">EMV OPTIMAL ★</span><span class="text-xs font-extrabold text-emerald-900">${bestEmv.name} (Rp ${fmtNum(bestEmv.emv, 1)} Jt)</span></div>
+            `;
+
+            const dBody = document.getElementById('decisionResultRows');
+            dBody.innerHTML = '';
+            evals.forEach(ev => {
+                const isBest = ev.name === bestEmv.name;
+                dBody.innerHTML += `
+                    <tr class="${isBest ? 'bg-emerald-50/80 font-bold text-emerald-950' : ''}">
+                        <td class="p-2.5">${ev.name}</td>
+                        <td class="p-2.5 text-center font-mono">${ev.maximax}</td>
+                        <td class="p-2.5 text-center font-mono">${ev.maximin}</td>
+                        <td class="p-2.5 text-center font-mono">${ev.maxRegret}</td>
+                        <td class="p-2.5 text-center font-mono font-extrabold text-emerald-700">${fmtNum(ev.emv, 2)}</td>
+                    </tr>`;
+            });
+
+            document.getElementById('uraian-queue').innerHTML = `
+                <p><strong>1. Evaluasi Kinerja Antrean (M/M/1):</strong> Dengan tingkat kedatangan <strong>λ = ${lam}/jam</strong> dan kapasitas pelayanan <strong>μ = ${mu}/jam</strong>, tingkat kesibukan pelayan (utilisasi) mencapai <strong>${fmtNum(rho * 100, 1)}%</strong>. Rata-rata pelanggan menunggu dalam antrean sebanyak <strong>${fmtNum(lq, 2)} orang</strong> dengan waktu tunggu antrean rata-rata <strong>${fmtNum(wqMin, 1)} menit</strong>.</p>
+                <p><strong>2. Evaluasi Keputusan Strategis (EMV):</strong> Berdasarkan pembobotan probabilitas kondisi pasar, alternatif <strong>${bestEmv.name}</strong> memberikan nilai harapan moneter (<em>Expected Monetary Value</em>) tertinggi sebesar <strong>Rp ${fmtNum(bestEmv.emv, 2)} Juta</strong> sehingga direkomendasikan untuk dipilih.</p>
+            `;
+
+            autoConclusions.queue = `Sistem antrean M/M/1 memiliki tingkat utilisasi ρ = ${fmtNum(rho * 100, 1)}% dengan rata-rata waktu tunggu antrean Wq = ${fmtNum(wqMin, 1)} menit. Pada analisis keputusan, strategi optimal berdasarkan kriteria EMV adalah ${bestEmv.name} dengan nilai harapan Rp ${fmtNum(bestEmv.emv, 2)} Juta.`;
+            plainTextReports.queue = `ANTREAN M/M/1: Utilisasi=${fmtNum(rho * 100, 1)}% | Lq=${fmtNum(lq, 2)} org | Wq=${fmtNum(wqMin, 1)} menit\nDECISION ANALYSIS: Strategi Terbaik (EMV) = ${bestEmv.name} (Rp ${fmtNum(bestEmv.emv, 2)} Juta)`;
+
+            const qLabels = [], wqCurve = [];
+            for (let r = 0.1; r <= 0.92; r += 0.08) {
+                const lTest = r * mu;
+                const wqTest = ((lTest * lTest) / (mu * (mu - lTest)) / lTest) * 60;
+                qLabels.push(`${Math.round(r * 100)}%`);
+                wqCurve.push(wqTest);
+            }
+            if (charts.q1) charts.q1.destroy();
+            charts.q1 = new Chart(document.getElementById('chart-queue-1').getContext('2d'), {
+                type: 'line',
+                data: { labels: qLabels, datasets: [{ label: 'Waktu Tunggu Antrean Wq (Menit) vs Utilisasi (ρ)', data: wqCurve, borderColor: '#dc2626', backgroundColor: 'rgba(220, 38, 38, 0.1)', fill: true, tension: 0.3 }] },
+                options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { position: 'bottom' } } }
+            });
+
+            if (charts.q2) charts.q2.destroy();
+            charts.q2 = new Chart(document.getElementById('chart-queue-2').getContext('2d'), {
+                type: 'bar',
+                data: {
+                    labels: evals.map(e => e.name.split(':')[0]),
+                    datasets: [
+                        { label: 'EMV (Rp Juta)', data: evals.map(e => e.emv), backgroundColor: '#059669', borderRadius: 6 },
+                        { label: 'Maximax', data: evals.map(e => e.maximax), backgroundColor: '#1e3a8a', borderRadius: 6 },
+                        { label: 'Maximin', data: evals.map(e => e.maximin), backgroundColor: '#f59e0b', borderRadius: 6 }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { position: 'bottom' } } }
+            });
+
+            renderPdfExportCard('queue');
+            document.getElementById('queueEmptyState').classList.add('hidden');
+            document.getElementById('queueResultContainer').classList.remove('hidden');
+            saveAllDrafts();
+        }
+
+        // =========================================================================
+        // AUTO-SAVE & RESTORE SELURUH INPUT KE LOCALSTORAGE
+        // =========================================================================
+        const ALL_INPUT_IDS = [
+            'bepFC', 'bepVC', 'bepP', 'bepTarget',
+            'lpType', 'lpC1', 'lpC2', 'lpA11', 'lpA12', 'lpB1', 'lpA21', 'lpA22', 'lpB2', 'lpA31', 'lpA32', 'lpB3',
+            'tc_0_0', 'tc_0_1', 'tc_0_2', 'tc_1_0', 'tc_1_1', 'tc_1_2', 'tc_2_0', 'tc_2_1', 'tc_2_2',
+            'ts_0', 'ts_1', 'ts_2', 'td_0', 'td_1', 'td_2',
+            'eoqD', 'eoqS', 'eoqH', 'eoqL', 'eoqDays',
+            'qLambda', 'qMu', 'dp_0', 'dp_1', 'dp_2',
+            'dv_0_0', 'dv_0_1', 'dv_0_2', 'dv_1_0', 'dv_1_1', 'dv_1_2', 'dv_2_0', 'dv_2_1', 'dv_2_2'
+        ];
+
+        function saveAllDrafts() {
+            const values = {};
+            ALL_INPUT_IDS.forEach(id => {
+                const el = document.getElementById(id);
+                if (el) values[id] = el.value;
+            });
+            try {
+                localStorage.setItem('qm_ista_all_drafts', JSON.stringify({ values, pertList }));
+            } catch (e) {}
+        }
+
+        function restoreAllDrafts() {
+            try {
+                const raw = localStorage.getItem('qm_ista_all_drafts');
+                if (!raw) return;
+                const parsed = JSON.parse(raw);
+                if (parsed.values) {
+                    Object.keys(parsed.values).forEach(id => {
+                        const el = document.getElementById(id);
+                        if (el && parsed.values[id] !== undefined) el.value = parsed.values[id];
+                    });
+                }
+                if (Array.isArray(parsed.pertList) && parsed.pertList.length > 0) {
+                    pertList = parsed.pertList;
+                    renderPertInputTable();
+                }
+            } catch (e) {}
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            renderPertInputTable();
+            restoreAllDrafts();
+        });
+    </script>
+</body>
+</html>
